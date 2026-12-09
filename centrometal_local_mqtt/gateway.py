@@ -79,6 +79,7 @@ class Session:
         self.writer = writer
         self.done = asyncio.Event()
         self.key: bytes | None = None
+        self.replaced = False  # ended because the module opened a newer connection
 
 
 class MQTTObserver:
@@ -514,12 +515,12 @@ class Gateway:
             # A WiFi module that rebooted leaves no FIN behind; the newest connection is always the real one.
             self._event("session_replaced")
             self._local = None
+            previous.replaced = True
             transport = previous.writer.transport
             if transport is not None:
                 transport.abort()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(previous.done.wait(), 5)
-            self.state.last_session_end = "replaced by a new connection"
         if self._current is not session:
             writer.close()
             session.done.set()
@@ -541,6 +542,9 @@ class Gateway:
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
+            if session.replaced:
+                # Ending it closed the socket, which reads as the module closing it: count it as what it was.
+                self.state.last_session_end = "replaced by a new connection"
             session.done.set()
             self.state.note_session_end()
             self._event("session_closed", reason=self.state.last_session_end)

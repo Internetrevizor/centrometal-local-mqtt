@@ -261,6 +261,8 @@ class LocalTests(Base):
         self.assertEqual(gateway.state.mode, "local")
         await asyncio.sleep(.1)
         self.assertTrue(gateway.state.module_connected, "the old session must not clear the state of the new one")
+        self.assertEqual(gateway.state.close_reasons, {"replaced by a new connection": 1})
+        self.assertEqual(gateway.state.last_session_end, "replaced by a new connection")
 
     async def test_etimedout_ends_session_without_blocking_loop(self):
         gateway = g.Gateway(config(first_poll_delay_seconds=3, read_interval_seconds=3))

@@ -2,6 +2,10 @@
 
 The app and the integration always have the same version: update both.
 
+## 1.9.1 — replaced sessions are counted as such
+
+- When the module opens a new connection while the old one is still open, the old session is now counted in `close_reasons` as `replaced by a new connection`. It was counted as `WiFi module closed`, which made the module look as if it closed its connection more often than it does. Only the counters change; the connection works as before.
+
 ## 1.9.0 — cloud_proxy reads and commands through the portal
 
 - **cloud_proxy with a portal account:** two new options, `portal_email` and `portal_password` (your web-boiler.com account). The app then asks for readings through the portal at the same moments as in `local` (`read_interval_seconds`, counters every minute, settings every hour), so they no longer go unavailable while nobody has the portal open.
