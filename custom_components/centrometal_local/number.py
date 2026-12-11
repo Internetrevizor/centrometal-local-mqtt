@@ -9,6 +9,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .parameters import LIMITS, SETTINGS, WRITE_SETTLE_SECONDS, commands_available, number, writable
+from .entity import WritesOnChange
 from .sensor import device_info
 from .switch import _deliver
 
@@ -25,7 +26,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([PelTecSetting(entry.runtime_data, entry.entry_id, slot) for slot in SETTINGS])
 
 
-class PelTecSetting(CoordinatorEntity, NumberEntity):
+class PelTecSetting(WritesOnChange, CoordinatorEntity, NumberEntity):
     _attr_has_entity_name = True
     _attr_mode = NumberMode.BOX
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS

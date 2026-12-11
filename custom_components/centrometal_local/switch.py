@@ -7,6 +7,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .parameters import (DHW_PRIORITY_SLOT, K1_SWITCH_SLOT,
                          commands_available, number, setting_value, writable)
+from .entity import WritesOnChange
 from .sensor import device_info
 
 LOGGER = logging.getLogger(__name__)
@@ -32,7 +33,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
                         DhwPriority(entry.runtime_data, entry.entry_id)])
 
 
-class PelTecCommand(CoordinatorEntity, SwitchEntity):
+class PelTecCommand(WritesOnChange, CoordinatorEntity, SwitchEntity):
     _attr_has_entity_name = True
     _attr_name = "Boiler Switch"
     _attr_icon = "mdi:fire"
@@ -67,7 +68,7 @@ class PelTecCommand(CoordinatorEntity, SwitchEntity):
         await self._send(0)
 
 
-class K1Circuit(CoordinatorEntity, SwitchEntity):
+class K1Circuit(WritesOnChange, CoordinatorEntity, SwitchEntity):
     """The K1 circuit, which loads the DHW tank on scheme 43. Written to slot 272, read from K1B_onOff."""
 
     _attr_has_entity_name = True
@@ -104,7 +105,7 @@ class K1Circuit(CoordinatorEntity, SwitchEntity):
         await self._send(0)
 
 
-class DhwPriority(CoordinatorEntity, SwitchEntity):
+class DhwPriority(WritesOnChange, CoordinatorEntity, SwitchEntity):
     """DHW priority (controller manual 5.2): while the DHW pump runs, the heating pumps wait. Written to slot 898."""
 
     _attr_has_entity_name = True

@@ -7,6 +7,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .entity import WritesOnChange
 from .parameters import COUNTER_SENSORS, display_value, product_name, product_of, enabled_by_default, extra_attributes, is_entity, is_fresh, parameter_info
 
 
@@ -37,7 +38,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     entry.async_on_unload(coordinator.async_add_listener(add_keys))
 
 
-class BridgeStatus(CoordinatorEntity, SensorEntity):
+class BridgeStatus(WritesOnChange, CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
     _attr_name = "Gateway State"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -63,7 +64,7 @@ class BridgeStatus(CoordinatorEntity, SensorEntity):
         return attributes
 
 
-class GatewayCounter(CoordinatorEntity, SensorEntity):
+class GatewayCounter(WritesOnChange, CoordinatorEntity, SensorEntity):
     """Kept by the app across restarts, and as a sensor it stays in the long-term history."""
 
     _attr_has_entity_name = True
@@ -82,7 +83,7 @@ class GatewayCounter(CoordinatorEntity, SensorEntity):
         return (self.coordinator.data or {}).get(self.key)
 
 
-class EventHistory(CoordinatorEntity, SensorEntity):
+class EventHistory(WritesOnChange, CoordinatorEntity, SensorEntity):
     """Errors, warnings and information messages seen since the app started."""
 
     _attr_has_entity_name = True
@@ -118,6 +119,7 @@ class PelTecValue(CoordinatorEntity, SensorEntity):
         self.product = product
         self._shown = None
         name, kind, extra, diagnostic, _ = parameter_info(key, product)
+        self._info = (kind, extra)  # read at every update of the stream: looked up once
         self._attr_name = name
         self._attr_unique_id = f"{entry_id}_{key}"
         self._attr_device_info = device_info(entry_id, coordinator)
@@ -146,7 +148,7 @@ class PelTecValue(CoordinatorEntity, SensorEntity):
     @property
     def native_value(self):
         values = (self.coordinator.data or {}).get("values", {})
-        return display_value(self.key, values.get(self.key), self.product, values)
+        return display_value(self.key, values.get(self.key), self.product, values, self._info)
 
     @property
     def extra_state_attributes(self):

@@ -4,6 +4,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .parameters import code_description, product_of
+from .entity import WritesOnChange
 from .sensor import device_info
 
 
@@ -11,7 +12,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([ModuleConnection(entry.runtime_data, entry.entry_id), BoilerAlarm(entry.runtime_data, entry.entry_id)])
 
 
-class ModuleConnection(CoordinatorEntity, BinarySensorEntity):
+class ModuleConnection(WritesOnChange, CoordinatorEntity, BinarySensorEntity):
     _attr_has_entity_name = True
     _attr_name = "System connection"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
@@ -27,7 +28,7 @@ class ModuleConnection(CoordinatorEntity, BinarySensorEntity):
         return bool((self.coordinator.data or {}).get("data_fresh"))
 
 
-class BoilerAlarm(CoordinatorEntity, BinarySensorEntity):
+class BoilerAlarm(WritesOnChange, CoordinatorEntity, BinarySensorEntity):
     """On while the boiler reports an error (E) or a warning (W). Information messages (I) only go to Event History."""
 
     _attr_has_entity_name = True

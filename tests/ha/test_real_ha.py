@@ -411,3 +411,39 @@ async def test_diagnostics_hide_the_token(hass, app):
     assert TOKEN not in text
     assert "B_Tak1_1" in text
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_an_update_that_changes_nothing_writes_no_state(hass, app):
+    """The stream brings several updates every read. An entity whose state did not change writes nothing; the boiler's
+    readings keep their own rule (a report moves last_reported)."""
+    from homeassistant.const import EVENT_STATE_CHANGED, EVENT_STATE_REPORTED
+    from homeassistant.core import callback
+    from homeassistant.helpers import entity_registry as er
+    entry = await add_entry(hass, app)
+    await until(lambda: hass.states.get(SWITCH) is not None and hass.states.get(SWITCH).state == "off")
+    registry = er.async_get(hass)
+    watched = {SWITCH, registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_event_history"),
+               registry.async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_alarm"),
+               registry.async_get_entity_id("number", DOMAIN, f"{entry.entry_id}_setting_67")}
+    writes = []
+
+    @callback
+    def ours(data):
+        return data["entity_id"] in watched
+
+    @callback
+    def written(event):
+        writes.append(event.data["entity_id"])
+    for event_type in (EVENT_STATE_CHANGED, EVENT_STATE_REPORTED):
+        hass.bus.async_listen(event_type, written, event_filter=ours)
+    app.gateway.state.ingest({"B_Tak1_1": 49, "clMsgId": 9})
+    await until(lambda: hass.states.get(UPPER).state == "49.0")
+    writes.clear()  # the first update after the start writes each entity once
+    for n in range(5):
+        app.gateway.state.ingest({"B_Tak1_1": 50 + n, "clMsgId": 10 + n})
+        await until(lambda n=n: hass.states.get(UPPER).state == f"{50 + n}.0")
+    assert writes == []
+    app.gateway.state.ingest({"B_CMD": 1, "clMsgId": 20})
+    await until(lambda: hass.states.get(SWITCH).state == "on")
+    assert writes.count(SWITCH) == 1
+    assert await hass.config_entries.async_unload(entry.entry_id)

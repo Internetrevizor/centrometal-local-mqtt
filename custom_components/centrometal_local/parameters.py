@@ -512,12 +512,13 @@ def pelet_set_configuration(value):
     return dict(zip(("Boiler connection", "DHW", "Heating circuits with mixing valve"), parts, strict=True))
 
 
-def display_value(key, value, product=None, values=None):
+def display_value(key, value, product=None, values=None, info=None):
     """The value shown in Home Assistant for a raw parameter; None when it is not a valid reading. `values` are the
-    boiler's other readings: the product name tells a BioTec-L from another BioTec."""
+    boiler's other readings: the product name tells a BioTec-L from another BioTec. `info` is (kind, extra) from
+    parameter_info, when the caller already has it."""
     if value is None:
         return None
-    _, kind, extra, _, _ = parameter_info(key, product)
+    kind, extra = info if info is not None else parameter_info(key, product)[1:3]
     if kind in ("temperature", "setpoint"):
         return valid_temperature(key, value)
     if kind == "stage":

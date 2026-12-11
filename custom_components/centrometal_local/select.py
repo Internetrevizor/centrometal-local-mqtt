@@ -3,6 +3,7 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .parameters import DHW_HEATING_MODES, DHW_MODE_SLOT, commands_available, setting_value, writable
+from .entity import WritesOnChange
 from .sensor import device_info
 from .switch import _deliver
 
@@ -13,7 +14,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([DhwHeatingMode(entry.runtime_data, entry.entry_id)])
 
 
-class DhwHeatingMode(CoordinatorEntity, SelectEntity):
+class DhwHeatingMode(WritesOnChange, CoordinatorEntity, SelectEntity):
     _attr_has_entity_name = True
     _attr_name = "DHW / Heating Mode Setting"
     _attr_icon = "mdi:water-boiler"
