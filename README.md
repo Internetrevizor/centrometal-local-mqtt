@@ -35,7 +35,7 @@ The module connects to `portal.centrometal.hr` on TCP 1883 using plain MQTT. You
 | `PRD` (read a setting) | after connecting and every hour |
 | `PWR` (write a setting) | only when you change one |
 
-With the burner on, the module also sends the fast values by itself when they change (boiler, flue gas, return, lambda, stage). With the burner off it sends almost nothing unless asked, so the read interval sets how fresh the readings are. The cloud integration asks every 240 s, which is why it shows many values at that pace.
+Between two reads the module sends a value by itself only when it moved by a step: the boiler temperature by 1 °C, the return by 2 °C, the flue gas by 3 °C, the lambda probe by about 1 %, and every change of the stage, pumps, fan and feeder (measured on a PelTec II Lambda, a day with debug_journal). The lower buffer sensor, the DHW tank and the outside temperature come only with a read. So the read interval sets how fresh the readings are, and a change smaller than the step shows only at the next read: with reads every 60 s the return can go from 47 °C to 45 °C. A read is answered in about 0.3 s. The cloud integration asks every 240 s, which is why it shows many values at that pace.
 
 Nothing else can be sent. Settings can be written only for the known slots, within the limits of the controller.
 
@@ -136,7 +136,7 @@ What changed in each version: [CHANGELOG](centrometal_local_mqtt/CHANGELOG.md), 
 | `connection_mode` | `local` or `cloud_proxy`, see above |
 | `upstream_host` | The portal's name, used only by `cloud_proxy` |
 | `portal_email`, `portal_password` | Your web-boiler.com account, used only by `cloud_proxy`: reads and commands go through the portal. Set both or neither. Kept by Home Assistant in the app's options, never logged |
-| `read_interval_seconds` | Time between read requests, 10 to 240, default 60. One answer is about 1.3 kB. What matters during a burn arrives by itself |
+| `read_interval_seconds` | Time between read requests, 10 to 240, default 60. One answer is about 1.3 kB. Lower it for fresher readings: between reads the boiler sends only steps of 1 °C or more |
 | `debug_journal` | Writes every message to `/share/centrometal_local_mqtt/journal.jsonl`, without MQTT password, token or signature. Skipped bytes are never written. Normally only new parameter names and session events are written |
 
 ## Going back

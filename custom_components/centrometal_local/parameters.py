@@ -133,8 +133,11 @@ PARAMETERS = {
     "K1B_P": ("P1 DHW Pump", "map", OFF_ON, False, "circuit_1k_pump"),
     "K1B_zahP": ("DHW Pump Demand", "map", OFF_ON, False, "k1b_zahp"),
     "K1B_CircType": ("DHW Circuit Type", "raw", None, True, "circuit_1k_heating_type"),
-    "B_Paku": ("Accumulator Pump", "map", OFF_ON, False, "accumulator_pump"),
-    "B_zahPa": ("Accumulator Pump Demand", "map", OFF_ON, False, "accumulator_pump_demand"),
+    # "aku" is the accumulation (buffer) tank. Seen on scheme 43 (10.12.2026): while the boiler fires it is on with a return
+    # of 60-61 °C and off at 58-59 °C; when the boiler is off it runs, with the PWM pump, while the boiler is 5-6 °C warmer
+    # than the upper buffer. Not a pump of its own: the PWM pump does the work.
+    "B_Paku": ("Buffer Loading", "map", OFF_ON, False, "buffer_loading"),
+    "B_zahPa": ("Buffer Loading Demand", "map", OFF_ON, False, "buffer_loading_demand"),
     "B_Valve": ("Valve State", "map", OFF_ON, True, "valve_state"),
     "B_zahValve": ("Valve Demand", "map", OFF_ON, True, "valve_demand"),
     "B_PTV/GRI": ("DHW / Heating Mode", "map", DHW_HEATING_MODES, False, "dhw_heating_valve"),  # the mode in use; Auto is one of the first three

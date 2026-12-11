@@ -2,6 +2,11 @@
 
 The app and the integration always have the same version: update both.
 
+## 1.9.3 — Buffer Loading; how often values change
+
+- "Accumulator Pump" is named "Buffer Loading" and "Accumulator Pump Demand" "Buffer Loading Demand". "Aku" is the buffer tank: while the boiler fires the state follows the return temperature, and when the boiler is off it moves the boiler's leftover heat to the buffer; the pump that runs is the PWM pump, not another one. Entity IDs that exist stay; a new install gets `..._buffer_loading`.
+- README: the steps at which the boiler sends a value by itself between reads, measured on a PelTec II Lambda, and what that means for `read_interval_seconds`.
+
 ## 1.9.2 — fewer state writes
 
 - The switches, settings, DHW / heating mode, connection, alarm, `Gateway State`, its counters and the event history write their state only when it changes. They were written at every update from the app, several times per read: with `read_interval_seconds` at 10, about 17 entities written 15 times a minute with nothing changed.
