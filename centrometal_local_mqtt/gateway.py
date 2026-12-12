@@ -142,6 +142,9 @@ class MQTTObserver:
                 self.on_verified(verified)
         else:
             self.state.note_downlink(message)
+            if verified is not None and "_sync_ACK" in verified:
+                # The portal tells the module which number to continue from. Local mode continues from it as well.
+                self.state.note_cl_msg_id(verified.get("clMsgId"))
 
 
 class CloudUnavailable(Exception):

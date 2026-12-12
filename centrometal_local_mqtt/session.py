@@ -7,19 +7,24 @@ and only once per session; PING comes every 60 s; REFRESH is answered in about 0
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 from collections.abc import Callable
 
 from commands import Command, CommandBook
-from parameters import READ_SLOTS, TESTED_PRODUCT, setting_key
+from parameters import READ_SLOTS, TESTED_PRODUCT, number, setting_key
 from protocol import ACK_RE, ModuleFrames, frame, get_publish, pub_frame, read_connect_fields, redact, sign_obj, signing_key, subscribe_packet, topic_parts, unpack_utf8, verify_payload
 from store import Journal, State
 
 SYNC_TIMEOUT_SECONDS = 30
 SILENCE_TIMEOUT_SECONDS = 180
 LOCAL_REQUESTS = {"REFRESH", "RSTAT"}
-SETTINGS_READ_SECONDS = 3600
-COUNTERS_READ_SECONDS = 60  # counters move slowly: RSTAT does not follow a short read interval
+SETTINGS_READ_SECONDS = 3600  # a setting older than this is read again
+SETTINGS_CHECK_SECONDS = 300  # how often the session looks for settings that are old or missing
+COUNTERS_READ_SECONDS = 240  # counters move by minutes; twice inside the 8 minutes after which a reading is old
+IDLE_READ_SECONDS = 60  # with the boiler off or on standby nothing moves fast: fewer reads, fewer sends of the module
+IDLE_STATES = frozenset(("OFF", "S7-3"))
+PORTAL_MIN_READ_SECONDS = 60  # through the portal every read goes through Centrometal's servers, on the owner's account
 RSTAT_DELAY = 1.0  # same spacing as the integration: REFRESH, 1 s, RSTAT
 READ_SPACING_SECONDS = 0.5  # settings are read one at a time: the portal never sends a large burst either
 
@@ -131,7 +136,10 @@ class LocalSession:
             client_id = message.get("clMsgId")
             token = message.get("_token")
             if type(client_id) is int and isinstance(token, str) and len(token) <= 80:
-                self._publish({"_sync_ACK": "ok", "clMsgId": client_id + 1, "_token": token})
+                # As the portal does: the module continues from the highest number seen, its own or one the portal gave
+                # it. Coming back to the portal it is then not behind the portal's count, which closed the session.
+                ack = max(client_id, self.state.high_cl_msg_id or 0) + 1
+                self._publish({"_sync_ACK": "ok", "clMsgId": ack, "_token": token})
                 self.synced = True
                 # The settings table is read only on the tested boiler: its slot numbers are the PelTec II's.
                 self.next_settings = now + RSTAT_DELAY + 2 if self.product == TESTED_PRODUCT else None
@@ -166,6 +174,21 @@ class LocalSession:
         else:
             self.next_refresh = now
 
+    def _interval(self) -> float:
+        """The configured read interval while the boiler works; at least IDLE_READ_SECONDS while it is off or on standby
+        and no flame burns."""
+        values = self.state.values
+        idle = values.get("B_STATE") in IDLE_STATES and number(values.get("B_fireS")) in (None, 0)
+        return max(self.read_interval, IDLE_READ_SECONDS) if idle else self.read_interval
+
+    def _stale_slots(self) -> list[int]:
+        """Settings not read for an hour, or never: a new session does not read again what is still current. One the
+        controller did not answer is asked again an hour later, not at every check."""
+        wall = time.time()
+        old = lambda moment: moment is None or wall - moment >= SETTINGS_READ_SECONDS  # noqa: E731
+        return [slot for slot in READ_SLOTS
+                if old(self.state.value_times.get(f"PVAL_{slot}_0")) and old(self.state.setting_requested.get(slot))]
+
     def tick(self, now: float) -> None:
         """Everything that depends on time. Safe to call at any moment, as often as needed."""
         self.book.expire(now)
@@ -182,17 +205,22 @@ class LocalSession:
             self._send(command, now)
         for command in self.book.due_reads(now):
             self._read_back(command.slot, now)
+        interval = self._interval()
+        if self.next_refresh is not None and self.next_refresh - now > interval:
+            self.next_refresh = now + interval  # the burner started: no waiting out the idle interval
         if self.next_refresh is not None and now >= self.next_refresh:
             self._request("REFRESH", 0)
             if now >= self.next_counters:
                 self.rstat_at = now + RSTAT_DELAY
                 self.next_counters = now + COUNTERS_READ_SECONDS
-            self.next_refresh = now + self.read_interval
+            self.next_refresh = now + interval
         if self.next_settings is not None and now >= self.next_settings:
-            self.pending_reads.extend(slot for slot in READ_SLOTS if slot not in self.pending_reads)
-            self.next_settings = now + SETTINGS_READ_SECONDS
+            self.pending_reads.extend(slot for slot in self._stale_slots() if slot not in self.pending_reads)
+            self.next_settings = now + SETTINGS_CHECK_SECONDS
         if self.pending_reads and now >= self.next_read:
-            self._publish({f"PRD {self.pending_reads.pop(0)}": "VAL"})
+            slot = self.pending_reads.pop(0)
+            self.state.setting_requested[slot] = time.time()
+            self._publish({f"PRD {slot}": "VAL"})
             self.next_read = now + READ_SPACING_SECONDS
         if self.rstat_at is not None and now >= self.rstat_at:
             self._request("RSTAT", "ALL")
@@ -206,6 +234,8 @@ class PortalSession(LocalSession):
     def __init__(self, state: State, book: CommandBook, journal: Journal, config: dict[str, Any], now: float,
                  event: Callable[..., None], product: str | None) -> None:
         super().__init__(state, book, journal, config, now, event)
+        self.read_interval = max(self.read_interval, PORTAL_MIN_READ_SECONDS)
+        self._force_refresh = False
         self.key = b""
         self.topic_server = "portal"
         self.subscribed = self.synced = True
@@ -222,6 +252,25 @@ class PortalSession(LocalSession):
     def take_outbox(self) -> list[dict[str, Any]]:
         outbox, self.outbox = self.outbox, []
         return outbox
+
+    def _send(self, command: Command, now: float) -> None:
+        super()._send(command, now)
+        if command.kind == "power":
+            self._force_refresh = True  # its answer shows the new state, whoever asked last
+
+    def _read_back(self, slot: int, now: float) -> None:
+        super()._read_back(slot, now)
+        if not setting_key(slot).startswith("PVAL_"):
+            self._force_refresh = True
+
+    def _request(self, name: str, value: Any) -> None:
+        """A read the portal or its app made a moment ago passed through here: its answer is ours too."""
+        if name == "REFRESH":
+            last = self.state.last_full_report
+            if not self._force_refresh and last is not None and time.monotonic() - last < self._interval():
+                return
+            self._force_refresh = False
+        super()._request(name, value)
 
     def tick(self, now: float) -> None:
         self.last_heard = now  # the proxied connection has its own end; silence is not a reason to stop here

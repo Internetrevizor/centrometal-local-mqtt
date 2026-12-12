@@ -176,7 +176,8 @@ class Base(unittest.IsolatedAsyncioTestCase):
         self.cleanup_writers.append(writer)
         return reader, writer
 
-    async def handshake(self, port):
+    async def handshake(self, port, ack=100):
+        """`ack`: the number the module is told to continue from, the highest it has used plus one."""
         reader, writer = await self.module(port)
         writer.write(connect() + subscribe())
         await writer.drain()
@@ -184,8 +185,8 @@ class Base(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await next_frame(reader), (0x90, b"\x00\x01\x00"))
         writer.write(up({"_sync": "id", "_token": "secret-token", "clMsgId": 99}))
         await writer.drain()
-        ack = await next_message(reader)
-        self.assertEqual((ack["_sync_ACK"], ack["clMsgId"], ack["_token"]), ("ok", 100, "secret-token"))
+        ack_number, ack = ack, await next_message(reader)
+        self.assertEqual((ack["_sync_ACK"], ack["clMsgId"], ack["_token"]), ("ok", ack_number, "secret-token"))
         return reader, writer
 
     async def cloud(self, port=0, handler=None):
@@ -867,7 +868,7 @@ class PendingCommandTests(Base):
         await asyncio.sleep(.1)
         self.assertFalse(gateway.state.module_connected)
         self.assertTrue(gateway.command(1))
-        reader, _ = await self.handshake(port)
+        reader, _ = await self.handshake(port, ack=201)  # the module continues after 200, the highest it used
         self.assertEqual((await self.wait_for_key(reader, "CMD", 5))["CMD"], 1)
 
     async def test_no_repeat_when_the_first_answer_shows_it_arrived(self):
@@ -879,7 +880,7 @@ class PendingCommandTests(Base):
         writer.close()
         await asyncio.sleep(.1)
         gateway.command(1)
-        reader, writer = await self.handshake(port)
+        reader, writer = await self.handshake(port, ack=201)
         writer.write(up({"B_CMD": 1, "clMsgId": 201}))
         await writer.drain()
         await asyncio.sleep(.1)

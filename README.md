@@ -28,14 +28,16 @@ The module connects to `portal.centrometal.hr` on TCP 1883 using plain MQTT. You
 
 | Sent to the module | When |
 |---|---|
-| `_sync_ACK`, `PING_ACK`, `E*`/`W*` acknowledgements | as replies |
-| `REFRESH` (read request) | every `read_interval_seconds`, default 60 s |
-| `RSTAT` (counters) | every 60 s at most |
+| `_sync_ACK`, `PING_ACK`, `E*`/`W*` acknowledgements | as replies; `_sync_ACK` tells the module to continue its message numbers from the highest one seen, its own or one the portal gave it, as the portal does |
+| `REFRESH` (read request) | every `read_interval_seconds` (default 60 s) while the boiler works; at least every 60 s while it is off or on standby, and at once when the burner starts |
+| `RSTAT` (counters) | every 4 minutes |
 | `CMD` 0 or 1 | only when you use the switch |
-| `PRD` (read a setting) | after connecting and every hour |
+| `PRD` (read a setting) | a setting not read for an hour, or never: a reconnect does not read again what is current |
 | `PWR` (write a setting) | only when you change one |
 
 Between two reads the module sends a value by itself only when it moved by a step: the boiler temperature by 1 °C, the return by 2 °C, the flue gas by 3 °C, the lambda probe by about 1 %, and every change of the stage, pumps, fan and feeder (measured on a PelTec II Lambda, a day with debug_journal). The lower buffer sensor, the DHW tank and the outside temperature come only with a read. So the read interval sets how fresh the readings are, and a change smaller than the step shows only at the next read: with reads every 60 s the return can go from 47 °C to 45 °C. A read is answered in about 0.3 s. The cloud integration asks every 240 s, which is why it shows many values at that pace.
+
+Every send of the module can collide with the AT commands its controller sends to the WiFi chip, which is what leaks AT text into the stream and makes the module close its connection. So the app asks for nothing it already has.
 
 Nothing else can be sent. Settings can be written only for the known slots, within the limits of the controller.
 
@@ -77,7 +79,7 @@ Every parameter the boiler sends becomes a sensor, with English names. Every ent
 
 **Before you choose:**
 - In every mode the module's traffic goes through Home Assistant. If Home Assistant is down, the module reaches neither this server nor the portal; only the boiler's own panel remains. If you want the cloud to be independent of Home Assistant, do not install this at all.
-- `cloud_proxy` passes the bytes unchanged and sends nothing of its own to the module. With the burner off, the boiler sends temperatures only when asked. With your portal account in `portal_email` and `portal_password`, the app asks itself, through the portal, at the same moments as in `local`, and sends on/off and settings the same way: the portal passes them to the boiler as its own web application does, and the boiler's answer, seen through the proxy, confirms them. Without the account, readings depend on something else asking through the portal, such as the cloud integration, and go unavailable 8 minutes after the last answer. The state of the account is the `portal` attribute of `Gateway State`; after a refused login the app waits 10 minutes before it tries again.
+- `cloud_proxy` passes the bytes unchanged and sends nothing of its own to the module. With the burner off, the boiler sends temperatures only when asked. With your portal account in `portal_email` and `portal_password`, the app asks itself, through the portal, at the same moments as in `local` but at most every 60 s, and not when the portal or its app asked a moment before (the answer passes through here anyway). Each of these requests goes through Centrometal's servers on your account. It sends on/off and settings the same way: the portal passes them to the boiler as its own web application does, and the boiler's answer, seen through the proxy, confirms them. Without the account, readings depend on something else asking through the portal, such as the cloud integration, and go unavailable 8 minutes after the last answer. The state of the account is the `portal` attribute of `Gateway State`; after a refused login the app waits 10 minutes before it tries again.
 - Next to the cloud integration, the sensors of this project get their own names with a `_2` suffix, because the entity_ids are taken.
 
 Tested on one real boiler (PelTec II Lambda 36): `local` and `cloud_proxy`, readings, on/off and settings. Other boilers: see [Supported boilers](#supported-boilers).
@@ -136,7 +138,7 @@ What changed in each version: [CHANGELOG](centrometal_local_mqtt/CHANGELOG.md), 
 | `connection_mode` | `local` or `cloud_proxy`, see above |
 | `upstream_host` | The portal's name, used only by `cloud_proxy` |
 | `portal_email`, `portal_password` | Your web-boiler.com account, used only by `cloud_proxy`: reads and commands go through the portal. Set both or neither. Kept by Home Assistant in the app's options, never logged |
-| `read_interval_seconds` | Time between read requests, 10 to 240, default 60. One answer is about 1.3 kB. Lower it for fresher readings: between reads the boiler sends only steps of 1 °C or more |
+| `read_interval_seconds` | Time between read requests while the boiler works, 10 to 240, default 60; while it is off or on standby at least 60, and in `cloud_proxy` at least 60. One answer is about 1.3 kB. Lower it for fresher readings: between reads the boiler sends only steps of 1 °C or more |
 | `debug_journal` | Writes every message to `/share/centrometal_local_mqtt/journal.jsonl`, without MQTT password, token or signature. Skipped bytes are never written. Normally only new parameter names and session events are written |
 
 ## Going back

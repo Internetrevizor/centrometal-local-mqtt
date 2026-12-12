@@ -165,6 +165,9 @@ class State:
         self.rejected_ip = ""
         self.product: str | None = None
         self.serial: str | None = None  # from the module's topic, never saved or shown
+        self.high_cl_msg_id: int | None = None  # the module's message count, its own or the portal's: saved
+        self.last_full_report: float | None = None  # monotonic: the last answer to a read, whoever asked
+        self.setting_requested: dict[int, float] = {}  # slot: when its value was last asked for (wall clock)
         self._load_values()
 
     def mark_changed(self) -> None:
@@ -201,6 +204,9 @@ class State:
             reasons = data.get("close_reasons", {})
             if isinstance(reasons, dict):
                 self.close_reasons = {str(k): v for k, v in reasons.items() if type(v) is int}
+            count = data.get("cl_msg_id")
+            if type(count) is int and count >= 0:
+                self.high_cl_msg_id = count
             product = data.get("product")
             if isinstance(product, str) and product.isalnum() and len(product) <= 20:
                 self.product = product
@@ -213,7 +219,8 @@ class State:
     def values_payload(self) -> str:
         return json.dumps({"values": self.values, "times": self.value_times,
                            "counters": {name: getattr(self, name) for name in COUNTERS},
-                           "close_reasons": self.close_reasons, "at_commands": self.at_commands, "product": self.product})
+                           "close_reasons": self.close_reasons, "at_commands": self.at_commands, "product": self.product,
+                           "cl_msg_id": self.high_cl_msg_id})
 
     def write_values(self, payload: str) -> None:
         if self.values_path:
@@ -295,6 +302,11 @@ class State:
             self.product = product
             self.mark_changed()
 
+    def note_cl_msg_id(self, count: Any) -> None:
+        """A message number of the module, or the one the portal told it to continue from."""
+        if type(count) is int and count >= 0 and count > (self.high_cl_msg_id or 0):
+            self.high_cl_msg_id = count
+
     def note_status_request(self) -> None:
         self.status_requests_sent += 1
         self.last_status_request_unix = time.time()
@@ -317,6 +329,7 @@ class State:
             return True
         self._repeats_in_a_row = 0
         self.last_client_id = client_id
+        self.note_cl_msg_id(client_id)
         return False
 
     def ingest(self, signed: dict[str, Any]) -> bool:
@@ -340,6 +353,8 @@ class State:
                 self.rejected_values += 1
                 continue
             telemetry[key] = value
+        if "B_Tk1" in telemetry and len(telemetry) >= 8:
+            self.last_full_report = time.monotonic()  # the first message of an answer to a read
         if telemetry:
             now = time.time()
             for key in telemetry.keys() - self.seen_keys:

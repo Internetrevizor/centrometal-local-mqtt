@@ -1,12 +1,14 @@
 """The parts with no socket, on a clock the test holds: hours pass in a moment and nothing depends on timing.
 tests/data/module_messages.jsonl holds real messages of the boiler, numbers and stages only, signed again here with a test key."""
 import asyncio
+from itertools import pairwise
 import json
 import os
 from pathlib import Path
 import random
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -696,7 +698,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         gateway = g.Gateway(self.config())
         gateway.state.product = "peltec2"
         gateway.state.ingest({"B_Tk1": 60, "clMsgId": 1})
-        gateway.commands._writes[67] = [__import__("time").monotonic()] * c.WRITE_LIMIT
+        gateway.commands._writes[67] = [time.monotonic()] * c.WRITE_LIMIT
         raw = await self.call(await self.serve(gateway), self.post(b"/setting", {"slot": 67, "value": 66}))
         self.assertIn(b"409", raw)
         self.assertEqual(json.loads(raw.split(b"\r\n\r\n", 1)[1])["state"], "rate_limited")
@@ -849,3 +851,158 @@ class OtherBoilerTests(unittest.TestCase):
         self.assertEqual(p.product_name("cmpelet"), "CM Pelet-set")
         self.assertEqual(p.product_name("xyz"), "Centrometal xyz")
         self.assertFalse(p.commands_available({"connection_mode": "local", "data_fresh": True, "product": "biopl"}))
+
+
+def down(obj):
+    return proto.pub_frame("cm/srv/peltec2/BOXID", proto.sign_obj(obj, KEY))
+
+
+def times(messages, name, start):
+    """When each message of this name left, in seconds after `start`, for a run of 1 s steps."""
+    return [round(at - start) for at, message in messages if name in message]
+
+
+def timed_run(module, seconds):
+    """Seconds of a module that sends PING every minute, as the real one does."""
+    out = []
+    for step in range(1, int(seconds) + 1):
+        module.now += 1
+        if step % 60 == 0:
+            module.session.feed(up({"PING": step, "clMsgId": 1}), module.now)
+        module.session.tick(module.now)
+        out.extend((module.now, message) for message in module.sent())
+    return out
+
+
+class TrafficTests(unittest.TestCase):
+    """Fewer sends of the module: each one can collide with the AT polling of its WiFi chip."""
+
+    def test_the_short_interval_applies_while_the_boiler_works(self):
+        module = Module(read_interval=10)
+        module.say({"B_STATE": "D5", "B_fireS": 3, "clMsgId": 1})
+        start = module.now
+        refreshes = times(timed_run(module, 60), "REFRESH", start)
+        self.assertEqual(len(refreshes), 6)
+        self.assertTrue(all(b - a == 10 for a, b in pairwise(refreshes)), refreshes)
+
+    def test_off_or_on_standby_it_reads_every_minute_and_catches_up_when_the_burner_starts(self):
+        module = Module(read_interval=10)
+        module.say({"B_STATE": "OFF", "B_fireS": 0, "clMsgId": 1})
+        start = module.now
+        refreshes = times(timed_run(module, 180), "REFRESH", start)
+        self.assertTrue(all(b - a == 60 for a, b in pairwise(refreshes[1:])), refreshes)
+        module.say({"B_STATE": "S0", "B_fireS": 0, "clMsgId": 2})
+        start = module.now
+        self.assertLessEqual(times(timed_run(module, 15), "REFRESH", start)[0], 10)
+
+    def test_a_longer_configured_interval_is_kept_when_idle(self):
+        module = Module(read_interval=120)
+        module.say({"B_STATE": "OFF", "clMsgId": 1})
+        refreshes = times(timed_run(module, 400), "REFRESH", module.now)
+        self.assertTrue(all(b - a == 120 for a, b in pairwise(refreshes[1:])), refreshes)
+
+    def test_counters_are_read_every_four_minutes(self):
+        module = Module(read_interval=10)
+        module.say({"B_STATE": "D5", "clMsgId": 1})
+        rstat = times(timed_run(module, 1000), "RSTAT", module.now)
+        self.assertEqual(len(rstat), 5)
+        self.assertTrue(all(b - a == s.COUNTERS_READ_SECONDS for a, b in pairwise(rstat)), rstat)
+
+    def test_a_new_session_reads_only_the_settings_that_are_old_or_missing(self):
+        module = Module(synced=False)
+        fresh = [slot for slot in p.READ_SLOTS if slot != 291]
+        module.state.ingest({**{f"PVAL_{slot}_0": 1 for slot in fresh}, "clMsgId": 1})
+        module.say({"_sync": "id", "_token": "t", "clMsgId": 2})
+        reads = [n for n in names(module.run(30)) if n.startswith("PRD")]
+        self.assertEqual(reads, ["PRD 291"])
+
+    def test_settings_are_read_again_once_they_are_an_hour_old(self):
+        module = Module(synced=False)
+        module.state.ingest({**{f"PVAL_{slot}_0": 1 for slot in p.READ_SLOTS}, "clMsgId": 1})
+        module.say({"_sync": "id", "_token": "t", "clMsgId": 2})
+        module.state.value_times["PVAL_67_0"] -= s.SETTINGS_READ_SECONDS
+        reads = [n for _, m in timed_run(module, s.SETTINGS_CHECK_SECONDS + 10) for n in names([m]) if n.startswith("PRD")]
+        self.assertEqual(reads, ["PRD 67"])
+
+    def test_a_setting_the_controller_did_not_answer_is_asked_again_an_hour_later(self):
+        module = Module()
+        first = [n for _, m in timed_run(module, 30) for n in names([m]) if n.startswith("PRD")]
+        self.assertEqual(len(first), len(p.READ_SLOTS))
+        later = [n for _, m in timed_run(module, 1800) for n in names([m]) if n.startswith("PRD")]
+        self.assertEqual(later, [])
+        for slot in p.READ_SLOTS:
+            module.state.setting_requested[slot] -= s.SETTINGS_READ_SECONDS
+        again = [n for _, m in timed_run(module, s.SETTINGS_CHECK_SECONDS + 10) for n in names([m]) if n.startswith("PRD")]
+        self.assertEqual(len(again), len(p.READ_SLOTS))
+
+
+class MessageNumberTests(unittest.TestCase):
+    """The portal tells the module, in _sync_ACK, which number to continue from; local mode does the same."""
+
+    def test_the_module_continues_from_the_highest_number_seen(self):
+        module = Module(synced=False)
+        module.state.high_cl_msg_id = 2119700
+        module.say({"_sync": "id", "_token": "t", "clMsgId": 52303})
+        ack = next(m for m in module.sent() if "_sync_ACK" in m)
+        self.assertEqual(ack["clMsgId"], 2119701)
+
+    def test_its_own_number_counts_when_it_is_the_highest(self):
+        module = Module(synced=False)
+        module.state.high_cl_msg_id = 10
+        module.say({"_sync": "id", "_token": "t", "clMsgId": 500})
+        self.assertEqual(next(m for m in module.sent() if "_sync_ACK" in m)["clMsgId"], 501)
+
+    def test_the_number_the_portal_gives_is_kept_across_a_restart(self):
+        state = store.State()
+        session = g.Session(None)
+        session.key = KEY
+        g.MQTTObserver(state, store.Journal(None), session, False).feed(
+            down({"_sync_ACK": "ok", "clMsgId": 2119552, "srvMsgId": 857964}))
+        self.assertEqual(state.high_cl_msg_id, 2119552)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "values.json")
+            state.values_path = path
+            state.ingest({"B_Tk1": 60, "clMsgId": 2119553})
+            state.save_values()
+            self.assertEqual(store.State(values_path=path).high_cl_msg_id, 2119553)
+
+
+class PortalSessionTests(unittest.TestCase):
+    def portal(self, read_interval=10):
+        state = store.State()
+        state.ingest({"B_STATE": "D5", "clMsgId": 1})
+        return state, s.PortalSession(state, c.CommandBook(), store.Journal(None),
+                                      {"read_interval_seconds": read_interval, "first_poll_delay_seconds": 0}, 0.0,
+                                      lambda *a, **k: None, "peltec2")
+
+    def test_through_the_portal_it_reads_at_most_every_minute(self):
+        _, session = self.portal(read_interval=10)
+        self.assertEqual(session.read_interval, 60)
+
+    def test_no_read_when_the_portal_or_its_app_just_asked(self):
+        state, session = self.portal()
+        state.last_full_report = time.monotonic()
+        session.tick(0.0)
+        self.assertNotIn({"REFRESH": 0}, session.take_outbox())
+
+    def test_a_read_when_nobody_asked(self):
+        state, session = self.portal()
+        session.tick(0.0)
+        self.assertIn({"REFRESH": 0}, session.take_outbox())
+
+    def test_after_on_off_it_reads_even_if_the_portal_just_did(self):
+        state, session = self.portal()
+        state.last_full_report = time.monotonic()
+        session.book.power(1, 0.0)
+        session.tick(0.0)
+        session.tick(0.1)
+        outbox = session.take_outbox()
+        self.assertIn({"CMD": 1}, outbox)
+        self.assertIn({"REFRESH": 0}, outbox)
+
+    def test_an_answer_to_a_read_is_recognised(self):
+        state = store.State()
+        state.ingest({"B_Oxy1": 18, "clMsgId": 1})
+        self.assertIsNone(state.last_full_report)
+        state.ingest({**MESSAGES[0], "clMsgId": 2})
+        self.assertIsNotNone(state.last_full_report)

@@ -2,6 +2,14 @@
 
 The app and the integration always have the same version: update both.
 
+## 1.10.0 — fewer requests to the module and the portal
+
+- **Reads follow the boiler:** every `read_interval_seconds` while it works; at least every 60 s while it is off or on standby, and at once when the burner starts. Counters every 4 minutes instead of every minute.
+- **Settings are read only when old:** a setting is read again after an hour, and a reconnect no longer reads all ten. One the controller does not answer is asked again an hour later.
+- **`cloud_proxy` with an account:** at most one read a minute through the portal, and none when the portal or its app asked a moment before.
+- **Message numbers:** the module is told to continue from the highest number seen, its own or one the portal gave it, as the portal does; the number is kept across restarts. Switching from `local` to `cloud_proxy`, the portal closed the first session, seeing the module far behind its count, and the module then waited 16 minutes.
+- Every send of the module can collide with the AT polling of its WiFi chip: fewer sends, fewer leaks and reconnects. Entities and commands are unchanged.
+
 ## 1.9.3 — Buffer Loading; how often values change
 
 - "Accumulator Pump" is named "Buffer Loading" and "Accumulator Pump Demand" "Buffer Loading Demand". "Aku" is the buffer tank: while the boiler fires the state follows the return temperature, and when the boiler is off it moves the boiler's leftover heat to the buffer; the pump that runs is the PWM pump, not another one. Entity IDs that exist stay; a new install gets `..._buffer_loading`.
