@@ -24,7 +24,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Remove the rework branches that main already holds
@@ -41,7 +41,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       new: ${{ steps.version.outputs.new }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: The integration and the app have the same version, and it has no release yet
@@ -75,7 +75,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Release notes from the changelog (no section, no release)
         run: |
           tag="${{ needs.version.outputs.tag }}"
