@@ -2,6 +2,11 @@
 
 The app and the integration always have the same version: update both.
 
+## 1.10.1 — the boiler is known before the entities are made
+
+- **A new install waits for the module:** until the module has connected to the app once, the integration keeps retrying its setup ("The app has not heard from the boiler's WiFi module yet") instead of taking the boiler for a PelTec II. Set up before the module's first connection, a CM Pelet-set or a BioTec got a device named `PelTec II Lambda`, entity IDs with that prefix and the on/off and setting entities, which stayed unavailable. Existing installs are not affected: the app remembers the boiler across restarts.
+- The app image is on Python 3.14.11.
+
 ## 1.10.0 — fewer requests to the module and the portal
 
 - **Reads follow the boiler:** every `read_interval_seconds` while it works; at least every 60 s while it is off or on standby, and at once when the burner starts. Counters every 4 minutes instead of every minute.

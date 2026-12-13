@@ -8,6 +8,7 @@ import time
 from aiohttp import ClientError, ClientTimeout
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -182,9 +183,12 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = GatewayCoordinator(hass, entry)
-    # The app has to answer first: which boiler it serves decides the device name and whether the entities that write
-    # exist. Until it answers, Home Assistant retries the setup on its own (ConfigEntryNotReady).
+    # The app has to answer first, and to have heard from the module: which boiler it serves decides the device name
+    # and whether the entities that write exist. Until then, Home Assistant retries the setup on its own.
     await coordinator.async_config_entry_first_refresh()
+    if "product" in coordinator.data and coordinator.data["product"] is None:  # an app older than 1.7.4 does not say it
+        raise ConfigEntryNotReady("The app has not heard from the boiler's WiFi module yet: check module_ip and the "
+                                  "redirection rule. The app's log shows what it received.")
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_create_background_task(hass, coordinator.async_follow_changes(), "centrometal_local follow changes")

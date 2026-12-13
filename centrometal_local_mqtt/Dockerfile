@@ -1,5 +1,5 @@
 # Built by .github/workflows/image.yml, which first copies parameters.py from custom_components/centrometal_local.
-FROM python:3.14-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+FROM python:3.14-alpine@sha256:fc403c2c50f4565c87acd31ec1c134cd3bbd7819a35f3018307515d7ed1f6c86
 WORKDIR /app
 COPY commands.py gateway.py parameters.py portal.py protocol.py session.py store.py /app/
 LABEL org.opencontainers.image.title="Centrometal Local MQTT Protocol" \

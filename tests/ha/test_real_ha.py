@@ -36,24 +36,32 @@ def up(obj, product="peltec2"):
 class App:
     """The real gateway, plus a module that answers CMD with B_CMD when it is told to."""
 
-    def __init__(self, echo=True, product="peltec2"):
+    def __init__(self, echo=True, product="peltec2", module=True):
         self.product = product
         self.gateway = g.Gateway({
             "module_ip": "127.0.0.1", "connection_mode": "local", "read_interval_seconds": 60, "first_poll_delay_seconds": 0,
             "api_token": TOKEN, "event_heartbeat_seconds": .2})
         self.echo = echo
+        self.module = module  # False: the app runs, but no module has connected to it yet
+        self.writer = None
         self.tasks = []
 
     async def start(self):
         self.mqtt = await asyncio.start_server(self.gateway.handle_module, "127.0.0.1", 0)
         self.api = await asyncio.start_server(lambda r, w: g.send_http_status(r, w, self.gateway), "127.0.0.1", 0)
         self.api_port = self.api.sockets[0].getsockname()[1]
+        if self.module:
+            await self.connect_module()
+
+    async def connect_module(self):
+        """The module connects, says which boiler it is and reports once."""
         reader, self.writer = await asyncio.open_connection("127.0.0.1", self.mqtt.sockets[0].getsockname()[1])
         self.writer.write(connect() + subscribe(self.product) + up({"_sync": "id", "_token": "t", "clMsgId": 1}, self.product))
         self.writer.write(up({"B_Tak1_1": 55, "B_Tak2_1": 40, "B_CMD": 0, "K1B_onOff": 1, "B_STATE": "OFF", "PVAL_67_0": 67,
                               "clMsgId": 2}, self.product))
         await self.writer.drain()
         self.tasks.append(asyncio.create_task(self._module(reader)))
+        await until(lambda: self.gateway.state.product == self.product)
 
     async def _module(self, reader):
         frames = g.MQTTFrames()
@@ -69,7 +77,8 @@ class App:
     async def stop(self):
         for task in self.tasks:
             task.cancel()
-        self.writer.close()
+        if self.writer is not None:
+            self.writer.close()
         self.mqtt.close()
         self.api.close()
 
@@ -132,6 +141,32 @@ async def test_setup_waits_for_the_app(hass, socket_enabled):
         assert not await hass.config_entries.async_setup(entry.entry_id)
         assert entry.state is ConfigEntryState.SETUP_RETRY
         assert hass.states.async_entity_ids("switch") == []
+    finally:
+        await other.stop()
+
+
+async def test_setup_waits_for_the_module(hass, socket_enabled):
+    """Installed in the order of the README, the integration is confirmed before the module's traffic is redirected. Until
+    the module has connected once, the app cannot say which boiler it serves, and it must not pass for a PelTec II."""
+    other = App(product="cmpelet", module=False)
+    await other.start()
+    try:
+        entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data={"host": "127.0.0.1", "port": other.api_port, "token": TOKEN})
+        entry.add_to_hass(hass)
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        assert "WiFi module" in entry.reason
+        assert hass.states.async_all() == []
+        await other.connect_module()
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=False)
+        assert entry.state is ConfigEntryState.LOADED
+        upper = "sensor.cm_pelet_set_puffer_upper"
+        await until(lambda: hass.states.get(upper) is not None and hass.states.get(upper).state == "55.0")
+        assert hass.states.get("sensor.cm_pelet_set_gateway_state").state == "local"
+        for domain in ("switch", "number", "select"):
+            assert hass.states.async_entity_ids(domain) == [], domain
+        assert await hass.config_entries.async_unload(entry.entry_id)
     finally:
         await other.stop()
 

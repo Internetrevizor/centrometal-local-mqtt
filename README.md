@@ -103,7 +103,7 @@ Tested on one real boiler (PelTec II Lambda 36): `local` and `cloud_proxy`, read
    [![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Internetrevizor&repository=centrometal-local-mqtt&category=integration)
 
    Download it and restart Home Assistant. HACS installs integrations only, which is why the app comes from the app store.
-   The app announces itself: the boiler appears under Discovered in Settings → Devices & services. Confirm it, nothing has to be typed.
+   The app announces itself: the boiler appears under Discovered in Settings → Devices & services. Confirm it, nothing has to be typed. The entry shows "Retrying setup" until the module has connected to the app once (step 4): the boiler decides the device name and which entities exist.
 
    [![Open Devices and services](https://my.home-assistant.io/badges/integrations.svg)](https://my.home-assistant.io/redirect/integrations/)
 
