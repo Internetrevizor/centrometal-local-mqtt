@@ -1,4 +1,5 @@
-"""What was asked of the boiler and what came of it. No sockets and no clock of its own: `now` always comes from outside.
+"""What was asked of the boiler and what came of it. No sockets and no clock of its own: `now` always comes from
+outside.
 
 A command ends in one of these states, and only the boiler's own answer can confirm it:
   confirmed     the module reported the requested value
@@ -7,6 +8,7 @@ A command ends in one of these states, and only the boiler's own answer can conf
   replaced      a newer request for the same thing took its place
   rate_limited  refused: too many writes to this setting in a short time
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -80,8 +82,12 @@ class CommandBook:
 
     def _record(self, command: Command, now: float) -> None:
         self.results[command.key] = {
-            "id": command.ident, "value": command.value, "state": command.state, "attempts": command.attempts,
-            "seconds": round(now - command.created, 1), "time": datetime.now(UTC).isoformat(timespec="seconds"),
+            "id": command.ident,
+            "value": command.value,
+            "state": command.state,
+            "attempts": command.attempts,
+            "seconds": round(now - command.created, 1),
+            "time": datetime.now(UTC).isoformat(timespec="seconds"),
         }
 
     def _finish(self, command: Command, state: str, now: float) -> None:
@@ -107,7 +113,12 @@ class CommandBook:
             return current
         command = self._new("setting", slot, value, now)
         held = number(known)
-        if held is not None and known_age is not None and known_age < SETTING_TRUST_SECONDS and abs(held - value) < SAME_VALUE:
+        if (
+            held is not None
+            and known_age is not None
+            and known_age < SETTING_TRUST_SECONDS
+            and abs(held - value) < SAME_VALUE
+        ):
             self._finish(command, UNCHANGED, now)
             return command
         recent = [t for t in self._writes.get(slot, []) if now - t < WRITE_WINDOW_SECONDS]
@@ -123,7 +134,11 @@ class CommandBook:
             command.next_send = max(command.next_send, until)
 
     def due_sends(self, now: float) -> list[Command]:
-        return [c for c in self.pending.values() if now >= c.next_send and (c.kind == "power" or c.attempts < SETTING_ATTEMPTS)]
+        return [
+            c
+            for c in self.pending.values()
+            if now >= c.next_send and (c.kind == "power" or c.attempts < SETTING_ATTEMPTS)
+        ]
 
     def mark_sent(self, command: Command, now: float) -> None:
         command.attempts += 1

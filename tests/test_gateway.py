@@ -1,5 +1,6 @@
 """Regression tests for the gateway, on loopback only. Run with: python -B -m unittest discover -s tests -v
 PELTEC_PCAP = path of the private capture (optional); its secrets are never printed."""
+
 import asyncio
 import importlib
 import importlib.util
@@ -31,8 +32,10 @@ def mstr(value):
 
 
 def connect():
-    return g.frame(0x10, mstr(b"MQTT") + bytes([4, 0xC2]) + (3600).to_bytes(2, "big")
-                   + mstr(b"BOXID") + mstr(b"BOXID") + mstr(PASSWORD))
+    return g.frame(
+        0x10,
+        mstr(b"MQTT") + bytes([4, 0xC2]) + (3600).to_bytes(2, "big") + mstr(b"BOXID") + mstr(b"BOXID") + mstr(PASSWORD),
+    )
 
 
 def subscribe():
@@ -66,6 +69,7 @@ async def next_message(reader, timeout=3):
 
 def contextlib_null():
     import contextlib
+
     return contextlib.nullcontext()
 
 
@@ -76,9 +80,20 @@ def free_port():
 
 
 def config(**overrides):
-    cfg = dict(module_ip="127.0.0.1", connection_mode="local", upstream_host="127.0.0.1", upstream_port=free_port(),
-               listen_host="127.0.0.1", listen_port=0, api_host="127.0.0.1", api_port=0, connect_timeout=.3,
-               read_interval_seconds=60, first_poll_delay_seconds=60, cloud_retry_interval=60)
+    cfg = dict(
+        module_ip="127.0.0.1",
+        connection_mode="local",
+        upstream_host="127.0.0.1",
+        upstream_port=free_port(),
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_host="127.0.0.1",
+        api_port=0,
+        connect_timeout=0.3,
+        read_interval_seconds=60,
+        first_poll_delay_seconds=60,
+        cloud_retry_interval=60,
+    )
     cfg.update(overrides)
     return cfg
 
@@ -108,7 +123,9 @@ class ProtocolTests(unittest.TestCase):
             path.write_text(json.dumps({"connection_mode": "x"}))
             with self.assertRaises(ValueError):
                 g.load_config(str(path))
-            path.write_text(json.dumps({"module_ip": "192.0.2.10", "connection_mode": "cloud_proxy", "upstream_host": "localhost"}))
+            path.write_text(
+                json.dumps({"module_ip": "192.0.2.10", "connection_mode": "cloud_proxy", "upstream_host": "localhost"})
+            )
             with self.assertRaises(ValueError):
                 g.load_config(str(path))
 
@@ -195,6 +212,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
             writer.write(g.frame(0x20, b"\x00\x00"))
             await writer.drain()
             await asyncio.sleep(30)
+
         server = await asyncio.start_server(handler or default, "127.0.0.1", port)
         self.servers.append(server)
         return server, server.sockets[0].getsockname()[1]
@@ -227,10 +245,11 @@ class LocalTests(Base):
         async def handler(reader, writer):
             hits.append(1)
             writer.close()
+
         _, cloud_port = await self.cloud(handler=handler)
         gateway, port = await self.start(upstream_port=cloud_port, first_poll_delay_seconds=0)
         await self.handshake(port)
-        await asyncio.sleep(.5)
+        await asyncio.sleep(0.5)
         self.assertEqual(hits, [])
         self.assertEqual(gateway.state.mode, "local")
 
@@ -251,7 +270,7 @@ class LocalTests(Base):
         await writer.drain()
         self.assertEqual((await next_message(reader))["E8.1_ACK"], "D")
         with self.assertRaises(TimeoutError):
-            await next_frame(reader, .3)
+            await next_frame(reader, 0.3)
 
     async def test_new_connection_replaces_dead_session(self):
         gateway, port = await self.start()
@@ -260,7 +279,7 @@ class LocalTests(Base):
         self.assertEqual(await asyncio.wait_for(old_reader.read(1), 3), b"")
         self.assertTrue(gateway.state.module_connected)
         self.assertEqual(gateway.state.mode, "local")
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         self.assertTrue(gateway.state.module_connected, "the old session must not clear the state of the new one")
         self.assertEqual(gateway.state.close_reasons, {"replaced by a new connection": 1})
         self.assertEqual(gateway.state.last_session_end, "replaced by a new connection")
@@ -273,6 +292,7 @@ class LocalTests(Base):
         async def spy(reader, writer, **kwargs):
             captured["reader"] = reader
             await original(reader, writer, **kwargs)
+
         gateway.local = spy
         server = await asyncio.start_server(gateway.handle_module, "127.0.0.1", 0)
         self.servers.append(server)
@@ -282,13 +302,14 @@ class LocalTests(Base):
         async def heartbeat():
             while True:
                 ticks.append(time.monotonic())
-                await asyncio.sleep(.02)
+                await asyncio.sleep(0.02)
+
         task = asyncio.create_task(heartbeat())
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         captured["reader"].set_exception(TimeoutError(110, "ETIMEDOUT"))
         await asyncio.sleep(1)
         task.cancel()
-        self.assertLess(max(b - a for a, b in zip(ticks, ticks[1:], strict=False)), .3)
+        self.assertLess(max(b - a for a, b in zip(ticks, ticks[1:], strict=False)), 0.3)
         self.assertFalse(gateway.state.module_connected)
 
     async def test_other_ip_rejected(self):
@@ -328,9 +349,14 @@ class ProxyTests(Base):
                 received.append(chunk)
                 writer.write(down({"REFRESH": 0, "srvMsgId": 25}))
                 await writer.drain()
+
         _, cloud_port = await self.cloud(handler=handler)
-        gateway, port = await self.start(connection_mode="cloud_proxy", upstream_port=cloud_port,
-                                         first_poll_delay_seconds=0, read_interval_seconds=10)
+        gateway, port = await self.start(
+            connection_mode="cloud_proxy",
+            upstream_port=cloud_port,
+            first_poll_delay_seconds=0,
+            read_interval_seconds=10,
+        )
         reader, writer = await self.module(port)
         writer.write(connect())
         await writer.drain()
@@ -344,7 +370,7 @@ class ProxyTests(Base):
         self.assertEqual(gateway.state.mode, "proxy")
         self.assertEqual(gateway.state.status_requests_sent, 0)
         with self.assertRaises(TimeoutError):
-            await next_frame(reader, .5)
+            await next_frame(reader, 0.5)
 
     async def test_command_seen_and_secrets_not_stored(self):
         async def handler(reader, writer):
@@ -352,16 +378,19 @@ class ProxyTests(Base):
             writer.write(g.frame(0x20, b"\x00\x00") + down({"CMD": "ON", "_token": "secret-token", "srvMsgId": 26}))
             await writer.drain()
             await asyncio.sleep(30)
+
         _, cloud_port = await self.cloud(handler=handler)
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "j.jsonl")
-            gateway, port = await self.start(g.Journal(path, debug=True), connection_mode="cloud_proxy", upstream_port=cloud_port)
+            gateway, port = await self.start(
+                g.Journal(path, debug=True), connection_mode="cloud_proxy", upstream_port=cloud_port
+            )
             reader, writer = await self.module(port)
             writer.write(connect() + up({"_sync": "id", "_token": "secret-token", "clMsgId": 1}))
             await writer.drain()
             await next_frame(reader)
             await next_frame(reader)
-            await asyncio.sleep(.1)
+            await asyncio.sleep(0.1)
             self.assertIn('"CMD": "ON"', gateway.state.last_command)
             self.assertIn("CMD", gateway.state.downlink_keys)
             text = Path(path).read_text(encoding="utf-8")
@@ -370,7 +399,7 @@ class ProxyTests(Base):
                 self.assertNotIn(secret, text)
             self.assertNotIn("secret-token", gateway.state.last_command)
             writer.close()
-            await asyncio.sleep(.05)
+            await asyncio.sleep(0.05)
 
     async def test_plain_proxy_closes_when_cloud_is_down(self):
         gateway, port = await self.start(connection_mode="cloud_proxy")
@@ -384,12 +413,14 @@ class ProxyTests(Base):
     async def test_plain_proxy_closes_when_cloud_is_silent(self):
         async def silent(reader, writer):
             await asyncio.sleep(30)
+
         _, cloud_port = await self.cloud(handler=silent)
         _, port = await self.start(connection_mode="cloud_proxy", upstream_port=cloud_port)
         reader, writer = await self.module(port)
         writer.write(connect())
         await writer.drain()
         self.assertEqual(await asyncio.wait_for(reader.read(1), 3), b"")
+
     async def test_dead_peer_detection_is_set_on_both_sockets(self):
         _, cloud_port = await self.cloud()
         gateway, port = await self.start(connection_mode="cloud_proxy", upstream_port=cloud_port)
@@ -399,6 +430,7 @@ class ProxyTests(Base):
         def spy(writer):
             original(writer)
             seen.append(writer.get_extra_info("socket").getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE))
+
         g.tune_socket = spy
         try:
             reader, writer = await self.module(port)
@@ -418,14 +450,14 @@ class CaptureTests(Base):
         while ptr + 16 <= len(raw):
             _, _, size, _ = struct.unpack_from("<IIII", raw, ptr)
             ptr += 16
-            data = raw[ptr:ptr + size]
+            data = raw[ptr : ptr + size]
             ptr += size
             if data[:2] != b"\x08\x00" or data[20:][9] != 6:
                 continue
             ip = data[20:]
-            tcp = ip[4 * (ip[0] & 15):int.from_bytes(ip[2:4], "big")]
+            tcp = ip[4 * (ip[0] & 15) : int.from_bytes(ip[2:4], "big")]
             source, target, seq = struct.unpack("!HHI", tcp[:8])
-            payload = tcp[4 * (tcp[12] >> 4):]
+            payload = tcp[4 * (tcp[12] >> 4) :]
             if payload and 63060 in (source, target) and (source, target, seq, payload) not in seen:
                 seen.add((source, target, seq, payload))
                 (ups if target == 1883 else downs).append(payload)
@@ -466,6 +498,7 @@ class CaptureTests(Base):
                 writer.write(downs[index])
                 await writer.drain()
             await asyncio.sleep(30)
+
         _, cloud_port = await self.cloud(handler=replay)
         gateway, port = await self.start(connection_mode="cloud_proxy", upstream_port=cloud_port)
         reader, writer = await self.module(port)
@@ -475,7 +508,7 @@ class CaptureTests(Base):
             await writer.drain()
             got.extend(g.frame(*(await next_frame(reader))))
         self.assertEqual(bytes(received), b"".join(ups))
-        self.assertEqual(bytes(got), b"".join(downs[:len(ups)]))
+        self.assertEqual(bytes(got), b"".join(downs[: len(ups)]))
         self.assertEqual(gateway.state.invalid_messages, 0)
         self.assertEqual(gateway.state.verified_messages, 1)
         self.assertEqual(gateway.state.downlink_keys, {"_sync_ACK", "clMsgId"})
@@ -486,12 +519,15 @@ class ParameterTests(unittest.TestCase):
     def setUpClass(cls):
         sys.path.insert(0, str(ROOT / "custom_components/centrometal_local"))
         import parameters
+
         cls.p = parameters
 
     def test_commands_stay_available_during_a_short_reconnect(self):
         self.assertTrue(self.p.commands_available({"connection_mode": "local", "mode": "idle", "data_fresh": True}))
         self.assertFalse(self.p.commands_available({"connection_mode": "local", "mode": "idle", "data_fresh": False}))
-        self.assertFalse(self.p.commands_available({"connection_mode": "cloud_proxy", "mode": "proxy", "data_fresh": True}))
+        self.assertFalse(
+            self.p.commands_available({"connection_mode": "cloud_proxy", "mode": "proxy", "data_fresh": True})
+        )
         self.assertFalse(self.p.commands_available(None))
 
     def test_display_values_match_the_cloud_integration(self):
@@ -513,8 +549,16 @@ class ParameterTests(unittest.TestCase):
         self.assertIsNone(show("B_Time", "nu"))
 
     def test_stage_groups(self):
-        groups = {"S7-3": "standby", "D4": "modulation", "SP2": "ignition_startup", "OFF": "off", "S7-1": "shutdown",
-                  "C0": "cleaning", "PF0": "power_failure_recovery", "S0": "ignition_startup"}
+        groups = {
+            "S7-3": "standby",
+            "D4": "modulation",
+            "SP2": "ignition_startup",
+            "OFF": "off",
+            "S7-1": "shutdown",
+            "C0": "cleaning",
+            "PF0": "power_failure_recovery",
+            "S0": "ignition_startup",
+        }
         for code, group in groups.items():
             self.assertEqual(self.p.stage_attributes(code)["Stage group"], group, code)
 
@@ -538,7 +582,9 @@ class ParameterTests(unittest.TestCase):
 
     def test_unknown_parameter_gets_a_raw_diagnostic_sensor(self):
         name, kind, _, diagnostic, entity_id = self.p.parameter_info("B_nou/2")
-        self.assertEqual((name, kind, diagnostic, entity_id), ("B_nou/2", "raw", True, "sensor.peltec_ii_lambda_b_nou_2"))
+        self.assertEqual(
+            (name, kind, diagnostic, entity_id), ("B_nou/2", "raw", True, "sensor.peltec_ii_lambda_b_nou_2")
+        )
         self.assertEqual(self.p.display_value("B_nou/2", 7), "7")
 
     def test_protocol_and_tables_are_not_entities(self):
@@ -550,7 +596,21 @@ class ParameterTests(unittest.TestCase):
         self.assertTrue(self.p.enabled_by_default("B_Tak1_1"))
 
     def test_duplicates_and_missing_hardware_have_no_entity(self):
-        for key in ("B_P1", "B_Pk1_k2", "B_zahK1_K2", "B_Tkm1", "B_CMD", "K1B_onOff", "K1B_Prec", "K1B_Tsob", "K1B_Tsob1", "K1B_kor", "K1B_korN", "K1B_dayNight", "K1B_korType"):
+        for key in (
+            "B_P1",
+            "B_Pk1_k2",
+            "B_zahK1_K2",
+            "B_Tkm1",
+            "B_CMD",
+            "K1B_onOff",
+            "K1B_Prec",
+            "K1B_Tsob",
+            "K1B_Tsob1",
+            "K1B_kor",
+            "K1B_korN",
+            "K1B_dayNight",
+            "K1B_korType",
+        ):
             self.assertFalse(self.p.is_entity(key), key)
         self.assertEqual(self.p.parameter_info("K1B_Tpol1")[0], "DHW Temperature")
         self.assertEqual(self.p.parameter_info("K1B_Tpol")[0], "DHW Target Temperature")
@@ -605,7 +665,9 @@ class ParameterTests(unittest.TestCase):
         """BioTec-L manual pages 60-62, CPREG-Touch manual page 49: the same texts as the cloud integration."""
         biotec_l = {"B_PRODNAME": "BioTec-L"}
         show = self.p.display_value
-        self.assertEqual(show("B_STATE", "S1", "biotec", biotec_l), "S1: Ignition 2/3, waiting for flue gas above 50 °C")
+        self.assertEqual(
+            show("B_STATE", "S1", "biotec", biotec_l), "S1: Ignition 2/3, waiting for flue gas above 50 °C"
+        )
         self.assertEqual(show("B_STATE", "PF-GLW2", "biotec", biotec_l), "PF-GLW2: Power failure — Keeping the glow")
         self.assertEqual(show("B_STATE", "S7", "biotec", biotec_l), "Unknown (S7)")
         self.assertEqual(show("B_STATE", "S7-3", "cmpelet"), "S7-3: Standby, waiting for start conditions")
@@ -648,8 +710,13 @@ class ParameterTests(unittest.TestCase):
     def test_names_and_ids_are_unique_for_every_family(self):
         circuits = [f"{c}B{part}" for c in ("C1", "C2", "C3", "C4", "K2", "K3", "K4") for part in self.p.CIRCUIT_PARTS]
         for product in (None, *self.p.PRODUCT_NAMES):
-            keys = {*self.p.PARAMETERS, *self.p.OTHER_PARAMETERS, *self.p.OTHER_PRODUCTS.get(product, {}),
-                    *self.p.OTHER_PRODUCT_DEFAULTS, *circuits}
+            keys = {
+                *self.p.PARAMETERS,
+                *self.p.OTHER_PARAMETERS,
+                *self.p.OTHER_PRODUCTS.get(product, {}),
+                *self.p.OTHER_PRODUCT_DEFAULTS,
+                *circuits,
+            }
             info = [self.p.parameter_info(k, product) for k in keys if self.p.is_entity(k, product)]
             self.assertEqual(len({x[0].casefold() for x in info}), len(info), product)
             self.assertEqual(len({x[4] for x in info}), len(info), product)
@@ -683,7 +750,7 @@ class CommandTests(Base):
     async def test_only_0_and_1_are_accepted(self):
         gateway, port = await self.start()
         await self.handshake(port)
-        for body in (b'{"CMD":2}', b'{"CMD":"1"}', b'{"CMD":true}', b'{"PWR 1":1}', b'[]', b'nu'):
+        for body in (b'{"CMD":2}', b'{"CMD":"1"}', b'{"CMD":true}', b'{"PWR 1":1}', b"[]", b"nu"):
             self.assertFalse(b"200 OK" in await self.api(gateway, self.post(body)), body)
 
     async def test_refused_without_a_synchronised_session(self):
@@ -703,7 +770,7 @@ class CommandTests(Base):
         gateway, port = await self.start()
         _, writer = await self.handshake(port)
         writer.close()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         self.assertIn(b"409", await self.api(gateway, self.post(b'{"CMD":1}')))
 
 
@@ -730,9 +797,19 @@ class SettingTests(CommandTests):
     async def test_settings_outside_limits_or_unknown_are_refused(self):
         gateway, port = await self.start(first_poll_delay_seconds=60)
         await self.handshake(port)
-        for body in (b'{"slot":67,"value":86}', b'{"slot":67,"value":39}', b'{"slot":1,"value":50}', b'{"slot":67,"value":"66"}',
-                     b'{"slot":67,"value":true}', b'{"slot":"67","value":66}', b'{}',
-                     b'{"slot":71,"value":31}', b'{"slot":291,"value":50.3}', b'{"slot":292,"value":5.5}', b'{"slot":67,"value":66.5}'):
+        for body in (
+            b'{"slot":67,"value":86}',
+            b'{"slot":67,"value":39}',
+            b'{"slot":1,"value":50}',
+            b'{"slot":67,"value":"66"}',
+            b'{"slot":67,"value":true}',
+            b'{"slot":"67","value":66}',
+            b"{}",
+            b'{"slot":71,"value":31}',
+            b'{"slot":291,"value":50.3}',
+            b'{"slot":292,"value":5.5}',
+            b'{"slot":67,"value":66.5}',
+        ):
             self.assertFalse(b"200 OK" in await self.api(gateway, self.post_setting(body)), body)
 
     async def test_mode_and_priority_take_only_their_values(self):
@@ -740,7 +817,12 @@ class SettingTests(CommandTests):
         await self.handshake(port)
         for body in (b'{"slot":4,"value":3}', b'{"slot":898,"value":0}'):
             self.assertIn(b"200 OK", await self.api(gateway, self.post_setting(body)), body)
-        for body in (b'{"slot":4,"value":4}', b'{"slot":4,"value":1.5}', b'{"slot":898,"value":2}', b'{"slot":5,"value":1}'):
+        for body in (
+            b'{"slot":4,"value":4}',
+            b'{"slot":4,"value":1.5}',
+            b'{"slot":898,"value":2}',
+            b'{"slot":5,"value":1}',
+        ):
             self.assertFalse(b"200 OK" in await self.api(gateway, self.post_setting(body)), body)
 
     async def test_dhw_temperature_takes_whole_degrees(self):
@@ -768,7 +850,7 @@ class MalformedTests(Base):
         reader, writer = await self.handshake(port)
         writer.write(bytes([0x30]) + b"\xff\xff\xff\xff\xff" + b"x" * 8)
         await writer.drain()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         self.assertEqual(gateway.state.malformed_frames, 1)
         self.assertTrue(gateway.state.module_connected)
         writer.write(up({"PING": 7, "clMsgId": 200}))
@@ -842,7 +924,7 @@ class ModuleStreamTests(Base):
         _, writer = await self.handshake(port)
         writer.write(self.AT + b"0123" + up({"B_Tk1": 61, "clMsgId": 200}))
         await writer.drain()
-        await asyncio.sleep(.2)
+        await asyncio.sleep(0.2)
         self.assertTrue(gateway.state.module_connected)
         self.assertEqual(gateway.state.values["B_Tk1"], 61)
         self.assertEqual(gateway.state.malformed_frames, 1)
@@ -854,7 +936,7 @@ class PendingCommandTests(Base):
     async def wait_for_key(self, reader, key, timeout):
         end = time.monotonic() + timeout
         while True:
-            message = await next_message(reader, max(.1, end - time.monotonic()))
+            message = await next_message(reader, max(0.1, end - time.monotonic()))
             if key in message:
                 return message
 
@@ -863,9 +945,9 @@ class PendingCommandTests(Base):
         _, writer = await self.handshake(port)
         writer.write(up({"B_CMD": 0, "clMsgId": 200}))
         await writer.drain()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         writer.close()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         self.assertFalse(gateway.state.module_connected)
         self.assertTrue(gateway.command(1))
         reader, _ = await self.handshake(port, ack=201)  # the module continues after 200, the highest it used
@@ -876,14 +958,14 @@ class PendingCommandTests(Base):
         _, writer = await self.handshake(port)
         writer.write(up({"B_CMD": 0, "clMsgId": 200}))
         await writer.drain()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         writer.close()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         gateway.command(1)
         reader, writer = await self.handshake(port, ack=201)
         writer.write(up({"B_CMD": 1, "clMsgId": 201}))
         await writer.drain()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         self.assertIsNone(gateway.status()["pending_command"])
 
     async def test_echo_ends_the_repeats(self):
@@ -891,18 +973,18 @@ class PendingCommandTests(Base):
         reader, writer = await self.handshake(port)
         writer.write(up({"B_CMD": 0, "clMsgId": 200}))
         await writer.drain()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         self.assertTrue(gateway.command(1))
         self.assertEqual((await self.wait_for_key(reader, "CMD", 2))["CMD"], 1)
         self.assertEqual(gateway.status()["pending_command"], 1)
         writer.write(up({"B_CMD": 1, "clMsgId": 201}))
         await writer.drain()
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         self.assertIsNone(gateway.status()["pending_command"])
 
     async def test_repeated_without_echo_then_given_up(self):
         gateway, port = await self.start()
-        gateway.commands.power_retry_seconds, gateway.commands.give_up_seconds = .2, 1.2
+        gateway.commands.power_retry_seconds, gateway.commands.give_up_seconds = 0.2, 1.2
         reader, _ = await self.handshake(port)
         self.assertTrue(gateway.command(1))
         await self.wait_for_key(reader, "CMD", 1)
@@ -949,6 +1031,7 @@ class ValuesAcrossRestartTests(unittest.IsolatedAsyncioTestCase):
 
 def load_integration():
     """The integration package with just enough of Home Assistant and aiohttp stubbed to run its own logic."""
+
     class ClientError(Exception):
         pass
 
@@ -963,36 +1046,53 @@ def load_integration():
         class Base:
             def __init__(self, *args, **kwargs):
                 pass
+
         return Base
 
     Base = base()
     CoordinatorEntity = base()
-    issue_registry = {"async_create_issue": lambda *a, **k: None, "async_delete_issue": lambda *a, **k: None,
-                      "IssueSeverity": types.SimpleNamespace(WARNING="warning")}
+    issue_registry = {
+        "async_create_issue": lambda *a, **k: None,
+        "async_delete_issue": lambda *a, **k: None,
+        "IssueSeverity": types.SimpleNamespace(WARNING="warning"),
+    }
     stubs = {
         "aiohttp": {"ClientError": ClientError, "ClientTimeout": lambda **kw: None},
         "homeassistant": {},
         "homeassistant.config_entries": {"ConfigEntry": object},
-        "homeassistant.const": {"EntityCategory": types.SimpleNamespace(DIAGNOSTIC="d", CONFIG="c"),
-                                "UnitOfTemperature": types.SimpleNamespace(CELSIUS="C")},
+        "homeassistant.const": {
+            "EntityCategory": types.SimpleNamespace(DIAGNOSTIC="d", CONFIG="c"),
+            "UnitOfTemperature": types.SimpleNamespace(CELSIUS="C"),
+        },
         "homeassistant.core": {"HomeAssistant": object, "callback": lambda function: function},
         "homeassistant.exceptions": {"HomeAssistantError": Exception, "ConfigEntryNotReady": Exception},
         "homeassistant.components": {},
         "homeassistant.components.diagnostics": {"async_redact_data": lambda data, keys: data},
-        "homeassistant.components.binary_sensor": {"BinarySensorDeviceClass": types.SimpleNamespace(CONNECTIVITY="c", PROBLEM="p"),
-                                                    "BinarySensorEntity": Base},
+        "homeassistant.components.binary_sensor": {
+            "BinarySensorDeviceClass": types.SimpleNamespace(CONNECTIVITY="c", PROBLEM="p"),
+            "BinarySensorEntity": Base,
+        },
         "homeassistant.components.number": {"NumberEntity": Base, "NumberMode": types.SimpleNamespace(BOX="box")},
         "homeassistant.components.switch": {"SwitchEntity": Base},
         "homeassistant.components.select": {"SelectEntity": Base},
-        "homeassistant.components.sensor": {"SensorDeviceClass": types.SimpleNamespace(TEMPERATURE="t"), "SensorEntity": Base,
-                                            "SensorStateClass": types.SimpleNamespace(MEASUREMENT="m", TOTAL_INCREASING="i")},
-        "homeassistant.helpers": {"issue_registry": types.SimpleNamespace(**issue_registry), "entity_registry": types.SimpleNamespace()},
+        "homeassistant.components.sensor": {
+            "SensorDeviceClass": types.SimpleNamespace(TEMPERATURE="t"),
+            "SensorEntity": Base,
+            "SensorStateClass": types.SimpleNamespace(MEASUREMENT="m", TOTAL_INCREASING="i"),
+        },
+        "homeassistant.helpers": {
+            "issue_registry": types.SimpleNamespace(**issue_registry),
+            "entity_registry": types.SimpleNamespace(),
+        },
         "homeassistant.helpers.entity_registry": {},
         "homeassistant.helpers.device_registry": {"DeviceInfo": dict},
         "homeassistant.helpers.aiohttp_client": {"async_get_clientsession": None},
         "homeassistant.helpers.issue_registry": issue_registry,
-        "homeassistant.helpers.update_coordinator": {"DataUpdateCoordinator": Coordinator, "UpdateFailed": UpdateFailed,
-                                                     "CoordinatorEntity": CoordinatorEntity},
+        "homeassistant.helpers.update_coordinator": {
+            "DataUpdateCoordinator": Coordinator,
+            "UpdateFailed": UpdateFailed,
+            "CoordinatorEntity": CoordinatorEntity,
+        },
     }
     for name, fields in stubs.items():
         module = types.ModuleType(name)
@@ -1000,8 +1100,9 @@ def load_integration():
         module.__path__ = []
         sys.modules[name] = module
     folder = ROOT / "custom_components/centrometal_local"
-    spec = importlib.util.spec_from_file_location("centrometal_local", folder / "__init__.py",
-                                                  submodule_search_locations=[str(folder)])
+    spec = importlib.util.spec_from_file_location(
+        "centrometal_local", folder / "__init__.py", submodule_search_locations=[str(folder)]
+    )
     package = importlib.util.module_from_spec(spec)
     for name in [n for n in sys.modules if n.startswith("centrometal_local.")]:
         del sys.modules[name]
@@ -1023,6 +1124,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         class Failing:
             def get(self, *args, **kwargs):
                 raise error
+
         package.async_get_clientsession = lambda hass: Failing()
 
     async def test_app_silence_is_tolerated_for_120_seconds_then_not(self):
@@ -1044,13 +1146,17 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
     def stream_coordinator(self, package):
         coordinator = self.coordinator(package, None)
         fired = []
-        coordinator.hass = types.SimpleNamespace(bus=types.SimpleNamespace(async_fire=lambda name, data: fired.append((name, data))))
+        coordinator.hass = types.SimpleNamespace(
+            bus=types.SimpleNamespace(async_fire=lambda name, data: fired.append((name, data)))
+        )
         return coordinator, fired
 
     def test_a_delta_adds_to_the_snapshot_and_refreshes_the_age(self):
         package, *_ = load_integration()
         coordinator, _ = self.stream_coordinator(package)
-        data = coordinator._apply({"values": {"B_Tk1": 60, "B_Tak1_1": 55}, "value_age_seconds": {"B_Tk1": 100, "B_Tak1_1": 100}})
+        data = coordinator._apply(
+            {"values": {"B_Tk1": 60, "B_Tak1_1": 55}, "value_age_seconds": {"B_Tk1": 100, "B_Tak1_1": 100}}
+        )
         self.assertGreaterEqual(data["value_age_seconds"]["B_Tk1"], 100)
         data = coordinator._apply({"type": "delta", "values": {"B_Tk1": 61}, "seen": ["B_Tak1_1"], "mode": "local"})
         self.assertEqual(data["values"], {"B_Tk1": 61, "B_Tak1_1": 55})
@@ -1060,9 +1166,13 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
     def test_a_snapshot_of_a_known_report_keeps_its_moment(self):
         package, *_ = load_integration()
         coordinator, _ = self.stream_coordinator(package)
-        coordinator._apply({"values": {"B_Tk1": 60, "B_Tak1_1": 55}, "value_age_seconds": {"B_Tk1": 100, "B_Tak1_1": 100}})
+        coordinator._apply(
+            {"values": {"B_Tk1": 60, "B_Tak1_1": 55}, "value_age_seconds": {"B_Tk1": 100, "B_Tak1_1": 100}}
+        )
         first = coordinator.reported_at("B_Tk1")
-        coordinator._apply({"values": {"B_Tk1": 60, "B_Tak1_1": 55}, "value_age_seconds": {"B_Tk1": 100.4, "B_Tak1_1": 3}})
+        coordinator._apply(
+            {"values": {"B_Tk1": 60, "B_Tak1_1": 55}, "value_age_seconds": {"B_Tk1": 100.4, "B_Tak1_1": 3}}
+        )
         self.assertEqual(coordinator.reported_at("B_Tk1"), first, "the same report, seen again")
         self.assertGreater(coordinator.reported_at("B_Tak1_1"), first, "reported again in the meantime")
         coordinator._apply({"type": "delta", "values": {}, "seen": ["B_Tk1"]})
@@ -1080,7 +1190,9 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         done = {"power": {"id": 2, "state": "expired", "value": 0}}
         coordinator._apply({"type": "delta", "commands": done})
         coordinator._apply({"type": "delta", "commands": done})
-        self.assertEqual(fired, [("centrometal_local_command_result", {"command": "power", "id": 2, "state": "expired", "value": 0})])
+        self.assertEqual(
+            fired, [("centrometal_local_command_result", {"command": "power", "id": 2, "state": "expired", "value": 0})]
+        )
 
     def test_all_platforms_import(self):
         load_integration()
@@ -1094,7 +1206,7 @@ class StopTests(Base):
         api_port = free_port()
         gateway = g.Gateway(config(listen_port=port, api_port=api_port))
         task = asyncio.create_task(gateway.run())
-        await asyncio.sleep(.1)
+        await asyncio.sleep(0.1)
         reader, writer = await self.module(port)
         writer.write(connect())
         await writer.drain()
@@ -1112,7 +1224,7 @@ class StopKeepsTheLastSessionTests(Base):
             port = free_port()
             gateway = g.Gateway(config(listen_port=port, api_port=free_port(), values_path=path))
             task = asyncio.create_task(gateway.run())
-            await asyncio.sleep(.1)
+            await asyncio.sleep(0.1)
             reader, writer = await self.module(port)
             writer.write(connect())
             await writer.drain()
@@ -1135,7 +1247,9 @@ class ApiSecurityTests(Base):
         gateway = g.Gateway(config(api_token="sigur"))
         self.assertIn(b"401", await self.call(gateway, b"GET /status HTTP/1.1\r\n\r\n"))
         self.assertIn(b"401", await self.call(gateway, b"GET /status HTTP/1.1\r\nAuthorization: Bearer gresit\r\n\r\n"))
-        self.assertIn(b"200 OK", await self.call(gateway, b"GET /status HTTP/1.1\r\nAuthorization: Bearer sigur\r\n\r\n"))
+        self.assertIn(
+            b"200 OK", await self.call(gateway, b"GET /status HTTP/1.1\r\nAuthorization: Bearer sigur\r\n\r\n")
+        )
         self.assertIn(b"200 OK", await self.call(gateway, b"GET /health HTTP/1.1\r\n\r\n"))
 
     async def test_command_needs_the_token(self):
@@ -1228,7 +1342,7 @@ class LiveUpdateTests(Base):
         gateway = g.Gateway(config(long_poll_seconds=4))
         start = time.monotonic()
         task = asyncio.create_task(self.call(gateway, "/status?since=0"))
-        await asyncio.sleep(.2)
+        await asyncio.sleep(0.2)
         gateway.state.ingest({"B_Tk1": 60.5, "clMsgId": 1})
         data = await task
         self.assertEqual(data["values"]["B_Tk1"], 60.5)
@@ -1243,10 +1357,10 @@ class LiveUpdateTests(Base):
         self.assertLess(time.monotonic() - start, 1)
 
     async def test_answer_after_the_timeout_without_data(self):
-        gateway = g.Gateway(config(long_poll_seconds=.4))
+        gateway = g.Gateway(config(long_poll_seconds=0.4))
         start = time.monotonic()
         self.assertEqual((await self.call(gateway, "/status?since=0"))["revision"], 0)
-        self.assertGreater(time.monotonic() - start, .35)
+        self.assertGreater(time.monotonic() - start, 0.35)
 
     async def test_counters_are_not_asked_at_every_refresh(self):
         gateway, port = await self.start(first_poll_delay_seconds=0, read_interval_seconds=1)
@@ -1269,12 +1383,12 @@ class JournalModeTests(Base):
             reader, writer = await self.handshake(port)
             writer.write(up({"B_Tak1_1": 60, "clMsgId": 100}) + up({"B_Tak1_1": 61, "clMsgId": 101}))
             await writer.drain()
-            await asyncio.sleep(.1)
+            await asyncio.sleep(0.1)
             lines = [json.loads(x) for x in Path(path).read_text(encoding="utf-8").splitlines()]
             self.assertEqual([x["key"] for x in lines if x["e"] == "new_key"], ["B_Tak1_1"])
             self.assertFalse([x for x in lines if x["e"] in ("up", "down", "local_down")])
             writer.close()
-            await asyncio.sleep(.05)
+            await asyncio.sleep(0.05)
 
 
 if __name__ == "__main__":

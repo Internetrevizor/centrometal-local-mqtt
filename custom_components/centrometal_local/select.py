@@ -1,4 +1,5 @@
 """The DHW / heating mode of the boiler (controller manual 5.1), written to slot 4 and read back from it."""
+
 from homeassistant.components.select import SelectEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -40,4 +41,6 @@ class DhwHeatingMode(WritesOnChange, CoordinatorEntity, SelectEntity):
 
     async def async_select_option(self, option):
         value = next(code for code, name in DHW_HEATING_MODES.items() if name == option)
-        await _deliver(self.coordinator, lambda: self.coordinator.async_send_setting(DHW_MODE_SLOT, value), "DHW / heating mode")
+        await _deliver(
+            self.coordinator, lambda: self.coordinator.async_send_setting(DHW_MODE_SLOT, value), "DHW / heating mode"
+        )

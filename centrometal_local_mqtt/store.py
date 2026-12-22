@@ -1,4 +1,6 @@
-"""What the app remembers: readings, alarms, counters and the journal. A failure here must never touch the MQTT traffic."""
+"""What the app remembers: readings, alarms, counters and the journal. A failure here must never touch the MQTT
+traffic."""
+
 from __future__ import annotations
 
 import asyncio
@@ -23,10 +25,18 @@ JOURNAL_KEEP = 3
 VALUES_KEEP_SECONDS = 3600
 BURST_SECONDS = 0.3  # the module sends a dump in several messages: answer once, not once per message
 MAX_VALUES = 750  # settings tables can be large
-COUNTERS = ("sessions_closed", "malformed_frames", "stale_messages", "invalid_messages", "rejected_values", "commands_expired",
-            "identity_changes")
-# After leaking AT text the module sends messages again, with the same clMsgId, up to 234 s later (night of 06-07.11.2026: 34
-# messages, at most 32 numbers behind the newest). Further back than this is not a repeat: the numbering has started over.
+COUNTERS = (
+    "sessions_closed",
+    "malformed_frames",
+    "stale_messages",
+    "invalid_messages",
+    "rejected_values",
+    "commands_expired",
+    "identity_changes",
+)
+# After leaking AT text the module sends messages again, with the same clMsgId, up to 234 s later (night of
+# 06-07.11.2026: 34 messages, at most 32 numbers behind the newest). Further back than this is not a repeat: the
+# numbering has started over.
 RETRANSMIT_WINDOW = 200
 # A burst of repeats is short (34 messages in that whole night). This many in a row, with nothing new between them, is a
 # module that started its numbering over just below the last number: without this limit up to RETRANSMIT_WINDOW good
@@ -39,7 +49,8 @@ MAX_AT_COMMANDS = 20
 
 
 def atomic_write(path: str, text: str, mode: int | None = None) -> None:
-    """The boiler room loses power sometimes: the file on disk is either the old one or the new one, never half of one."""
+    """The boiler room loses power sometimes: the file on disk is either the old one or the new one, never half of
+    one."""
     temporary = path + ".tmp"
     with open(temporary, "w", encoding="utf-8") as handle:
         handle.write(text)
@@ -53,8 +64,9 @@ def atomic_write(path: str, text: str, mode: int | None = None) -> None:
 class Journal:
     """Rotating JSON lines, redacted."""
 
-    def __init__(self, path: str | None, max_bytes: int = JOURNAL_MAX_BYTES, keep: int = JOURNAL_KEEP,
-                 debug: bool = False) -> None:
+    def __init__(
+        self, path: str | None, max_bytes: int = JOURNAL_MAX_BYTES, keep: int = JOURNAL_KEEP, debug: bool = False
+    ) -> None:
         self.path = path
         self.debug = debug
         self.max_bytes = max_bytes
@@ -91,10 +103,9 @@ class Journal:
 class ModuleIdentity:
     """Remembers which module connected first, as a salted fingerprint.
 
-    The password in CONNECT is also the signing key, so a signature alone does not prove who is at the other end. For now a
-    different identity is only counted and shown: whether the password stays the same across reconnects has to be seen on
-    the real boiler before a mismatch may refuse anything.
-    """
+    The password in CONNECT is also the signing key, so a signature alone does not prove who is at the other end. For
+    now a different identity is only counted and shown: whether the password stays the same across reconnects has to be
+    seen on the real boiler before a mismatch may refuse anything."""
 
     def __init__(self, path: str | None) -> None:
         self.path = path
@@ -114,14 +125,23 @@ class ModuleIdentity:
             self.fingerprint = hmac.new(self.salt, client_id + b"\x00" + password, hashlib.sha256).hexdigest()
             if self.path:
                 with contextlib.suppress(OSError):
-                    atomic_write(self.path, json.dumps({"salt": self.salt.hex(), "fingerprint": self.fingerprint}), 0o600)
+                    atomic_write(
+                        self.path, json.dumps({"salt": self.salt.hex(), "fingerprint": self.fingerprint}), 0o600
+                    )
             return True
-        return hmac.compare_digest(self.fingerprint, hmac.new(self.salt, client_id + b"\x00" + password, hashlib.sha256).hexdigest())
+        return hmac.compare_digest(
+            self.fingerprint, hmac.new(self.salt, client_id + b"\x00" + password, hashlib.sha256).hexdigest()
+        )
 
 
 class State:
-    def __init__(self, journal: Journal | None = None, alarm_path: str | None = None,
-                 values_path: str | None = None, identity_path: str | None = None) -> None:
+    def __init__(
+        self,
+        journal: Journal | None = None,
+        alarm_path: str | None = None,
+        values_path: str | None = None,
+        identity_path: str | None = None,
+    ) -> None:
         self.journal = journal
         self.alarm_path = alarm_path
         self.values_path = values_path
@@ -191,8 +211,9 @@ class State:
             with open(self.values_path, encoding="utf-8") as handle:
                 data = json.load(handle)
             now = time.time()
-            times = {k: t for k, t in data["times"].items()
-                     if k in data["values"] and 0 <= now - t < VALUES_KEEP_SECONDS}
+            times = {
+                k: t for k, t in data["times"].items() if k in data["values"] and 0 <= now - t < VALUES_KEEP_SECONDS
+            }
             self.values = {k: data["values"][k] for k in times}
             self.value_times = times
             self.seen_keys = set(times)
@@ -217,10 +238,17 @@ class State:
             pass
 
     def values_payload(self) -> str:
-        return json.dumps({"values": self.values, "times": self.value_times,
-                           "counters": {name: getattr(self, name) for name in COUNTERS},
-                           "close_reasons": self.close_reasons, "at_commands": self.at_commands, "product": self.product,
-                           "cl_msg_id": self.high_cl_msg_id})
+        return json.dumps(
+            {
+                "values": self.values,
+                "times": self.value_times,
+                "counters": {name: getattr(self, name) for name in COUNTERS},
+                "close_reasons": self.close_reasons,
+                "at_commands": self.at_commands,
+                "product": self.product,
+                "cl_msg_id": self.high_cl_msg_id,
+            }
+        )
 
     def write_values(self, payload: str) -> None:
         if self.values_path:
@@ -272,7 +300,9 @@ class State:
             self.active_alarms.pop(code, None)
         elif not code.startswith("I"):
             self.active_alarms[code] = value
-        self.alarm_history.append({"code": code, "value": value, "time": datetime.now(UTC).isoformat(timespec="seconds")})
+        self.alarm_history.append(
+            {"code": code, "value": value, "time": datetime.now(UTC).isoformat(timespec="seconds")}
+        )
         self.alarm_history = self.alarm_history[-ALARM_HISTORY:]
         self._save_alarms()
 
@@ -323,8 +353,11 @@ class State:
         client_id = signed.get("clMsgId")
         if type(client_id) is not int:
             return False
-        if (self.last_client_id is not None and 0 <= self.last_client_id - client_id < RETRANSMIT_WINDOW
-                and self._repeats_in_a_row < MAX_REPEATS_IN_A_ROW):
+        if (
+            self.last_client_id is not None
+            and 0 <= self.last_client_id - client_id < RETRANSMIT_WINDOW
+            and self._repeats_in_a_row < MAX_REPEATS_IN_A_ROW
+        ):
             self._repeats_in_a_row += 1
             return True
         self._repeats_in_a_row = 0
@@ -369,7 +402,7 @@ class State:
             self.values.update(telemetry)
             self.value_times.update(dict.fromkeys(telemetry, now))
             if len(self.values) > MAX_VALUES:
-                for key in sorted(self.value_times, key=self.value_times.get)[:len(self.values) - MAX_VALUES]:
+                for key in sorted(self.value_times, key=self.value_times.get)[: len(self.values) - MAX_VALUES]:
                     for table in (self.values, self.value_times, self.value_seen_rev, self.value_changed_rev):
                         table.pop(key, None)
             self.last_update_unix = now
@@ -426,8 +459,11 @@ class State:
 
     def snapshot(self) -> dict[str, Any]:
         now = time.time()
-        return {**self.meta(), "values": self.values.copy(),
-                "value_age_seconds": {k: round(max(now - v, 0), 1) for k, v in self.value_times.items()}}
+        return {
+            **self.meta(),
+            "values": self.values.copy(),
+            "value_age_seconds": {k: round(max(now - v, 0), 1) for k, v in self.value_times.items()},
+        }
 
     def delta(self, since: int) -> dict[str, Any]:
         """What happened after revision `since`: values that changed, and keys reported again with the same value."""

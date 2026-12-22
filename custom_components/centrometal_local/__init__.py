@@ -1,4 +1,5 @@
 """Centrometal Local MQTT Protocol: Home Assistant side of the local server."""
+
 import asyncio
 from datetime import timedelta
 import json
@@ -31,8 +32,13 @@ FINISHED = ("confirmed", "unchanged", "expired", "replaced", "rate_limited")
 
 class GatewayCoordinator(DataUpdateCoordinator):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry):
-        super().__init__(hass, LOGGER, config_entry=entry, name="Centrometal Local MQTT Protocol",
-                         update_interval=timedelta(seconds=60))
+        super().__init__(
+            hass,
+            LOGGER,
+            config_entry=entry,
+            name="Centrometal Local MQTT Protocol",
+            update_interval=timedelta(seconds=60),
+        )
         self.host, self.port, self.token = entry.data["host"], entry.data["port"], entry.data.get("token")
         self._last_answer = None
         self._values = {}
@@ -56,7 +62,9 @@ class GatewayCoordinator(DataUpdateCoordinator):
             for key in self._values:
                 moment, before = now - ages.get(key, 0), known.get(key)
                 # A report already known keeps its moment, so a new snapshot does not pass for a new report.
-                self._received[key] = before if before is not None and abs(moment - before) < SAME_REPORT_SECONDS else moment
+                self._received[key] = (
+                    before if before is not None and abs(moment - before) < SAME_REPORT_SECONDS else moment
+                )
             self._check_api_version(event.get("api_version"))
         self._last_answer = now
         self._report_commands(event.get("commands"))
@@ -67,15 +75,26 @@ class GatewayCoordinator(DataUpdateCoordinator):
         return self._received.get(key)
 
     def _check_api_version(self, version):
-        """The app and the integration update separately. When they no longer understand each other, the user has to know."""
+        """The app and the integration update separately. When they no longer understand each other, the user has to
+        know."""
         if version == API_VERSION:
             ir.async_delete_issue(self.hass, DOMAIN, API_ISSUE)
         else:
-            ir.async_create_issue(self.hass, DOMAIN, API_ISSUE, is_fixable=False, severity=ir.IssueSeverity.WARNING,
-                                  translation_key=API_ISSUE)
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                API_ISSUE,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=API_ISSUE,
+            )
 
     def _build(self, event, now):
-        return {**event, "values": self._values, "value_age_seconds": {k: round(now - t, 1) for k, t in self._received.items()}}
+        return {
+            **event,
+            "values": self._values,
+            "value_age_seconds": {k: round(now - t, 1) for k, t in self._received.items()},
+        }
 
     def _report_commands(self, commands):
         """Each command that ended becomes an event once, so an automation or a notification can follow it."""
@@ -105,8 +124,11 @@ class GatewayCoordinator(DataUpdateCoordinator):
                     raise UpdateFailed("Malformed gateway status")
                 return self._apply(obj)
         except (ClientError, TimeoutError, ValueError) as exc:
-            if self.data is not None and self._last_answer is not None \
-                    and time.monotonic() - self._last_answer < APP_SILENCE_TOLERATED_SECONDS:
+            if (
+                self.data is not None
+                and self._last_answer is not None
+                and time.monotonic() - self._last_answer < APP_SILENCE_TOLERATED_SECONDS
+            ):
                 return self.data
             raise UpdateFailed(f"Local server not reachable: {type(exc).__name__}") from exc
 
@@ -121,8 +143,9 @@ class GatewayCoordinator(DataUpdateCoordinator):
 
     async def _read_stream(self) -> None:
         async with async_get_clientsession(self.hass).get(
-            f"http://{self.host}:{self.port}/events", headers=self._headers,
-            timeout=ClientTimeout(total=None, sock_connect=5, sock_read=STREAM_SILENCE_SECONDS)
+            f"http://{self.host}:{self.port}/events",
+            headers=self._headers,
+            timeout=ClientTimeout(total=None, sock_connect=5, sock_read=STREAM_SILENCE_SECONDS),
         ) as response:
             response.raise_for_status()
             async for line in response.content:
@@ -144,8 +167,10 @@ class GatewayCoordinator(DataUpdateCoordinator):
         for attempt in range(POST_ATTEMPTS):
             try:
                 async with async_get_clientsession(self.hass).post(
-                    f"http://{self.host}:{self.port}/{path}", json=body, headers=self._headers,
-                    timeout=ClientTimeout(total=COMMAND_WAIT_SECONDS + 5)
+                    f"http://{self.host}:{self.port}/{path}",
+                    json=body,
+                    headers=self._headers,
+                    timeout=ClientTimeout(total=COMMAND_WAIT_SECONDS + 5),
                 ) as response:
                     answer = await response.json(content_type=None)
                     return answer if isinstance(answer, dict) else {}
@@ -163,7 +188,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         from homeassistant.util import slugify
 
         entities = er.async_get(hass)
-        # async_get_device(identifiers=...) is deprecated since 2026.8: identifiers are unique only within a config entry.
+        # async_get_device(identifiers=...) is deprecated since 2026.8: identifiers are unique only within a config
+        # entry.
         device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id)
         if device is not None:
             prefix = slugify(device.name_by_user or device.name or "")
@@ -187,8 +213,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # and whether the entities that write exist. Until then, Home Assistant retries the setup on its own.
     await coordinator.async_config_entry_first_refresh()
     if "product" in coordinator.data and coordinator.data["product"] is None:  # an app older than 1.7.4 does not say it
-        raise ConfigEntryNotReady("The app has not heard from the boiler's WiFi module yet: check module_ip and the "
-                                  "redirection rule. The app's log shows what it received.")
+        raise ConfigEntryNotReady(
+            "The app has not heard from the boiler's WiFi module yet: check module_ip and the "
+            "redirection rule. The app's log shows what it received."
+        )
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_create_background_task(hass, coordinator.async_follow_changes(), "centrometal_local follow changes")

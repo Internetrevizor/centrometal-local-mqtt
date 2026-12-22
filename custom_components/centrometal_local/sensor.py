@@ -1,4 +1,5 @@
 """A sensor for every parameter the boiler sends, created the first time it arrives."""
+
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import callback
@@ -7,14 +8,29 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .entity import WritesOnChange
-from .parameters import COUNTER_SENSORS, display_value, product_name, product_of, enabled_by_default, extra_attributes, is_entity, is_fresh, parameter_info
+from .parameters import (
+    COUNTER_SENSORS,
+    display_value,
+    product_name,
+    product_of,
+    enabled_by_default,
+    extra_attributes,
+    is_entity,
+    is_fresh,
+    parameter_info,
+)
 
 
 def device_info(entry_id, coordinator=None):
     """Named after the boiler: "PelTec II Lambda" for the tested one, as before, so its entity_ids stay."""
     name = product_name(product_of(getattr(coordinator, "data", None)))
-    return DeviceInfo(identifiers={(DOMAIN, entry_id)}, name=name, manufacturer="Centrometal",
-                      model=name, sw_version="Centrometal Local MQTT Protocol")
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry_id)},
+        name=name,
+        manufacturer="Centrometal",
+        model=name,
+        sw_version="Centrometal Local MQTT Protocol",
+    )
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -31,8 +47,13 @@ async def async_setup_entry(hass, entry, async_add_entities):
             seen.update(keys)
             async_add_entities([PelTecValue(coordinator, entry.entry_id, key, product) for key in keys])
 
-    async_add_entities([BridgeStatus(coordinator, entry.entry_id), EventHistory(coordinator, entry.entry_id),
-                        *(GatewayCounter(coordinator, entry.entry_id, key) for key in COUNTER_SENSORS)])
+    async_add_entities(
+        [
+            BridgeStatus(coordinator, entry.entry_id),
+            EventHistory(coordinator, entry.entry_id),
+            *(GatewayCounter(coordinator, entry.entry_id, key) for key in COUNTER_SENSORS),
+        ]
+    )
     add_keys()
     entry.async_on_unload(coordinator.async_add_listener(add_keys))
 
@@ -54,11 +75,32 @@ class BridgeStatus(WritesOnChange, CoordinatorEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         d = self.coordinator.data or {}
-        attributes = {k: d.get(k) for k in ("module_connected", "upstream_connected", "data_fresh", "connection_mode", "portal",
-                                            "read_interval_seconds", "invalid_messages", "rejected_values", "malformed_frames", "stale_messages",
-                                            "last_malformed", "at_commands", "last_command", "pending_command", "commands",
-                                            "sessions_closed", "close_reasons", "last_session_end",
-                                            "last_session_end_time", "identity_changes", "rejected_ip")}
+        attributes = {
+            k: d.get(k)
+            for k in (
+                "module_connected",
+                "upstream_connected",
+                "data_fresh",
+                "connection_mode",
+                "portal",
+                "read_interval_seconds",
+                "invalid_messages",
+                "rejected_values",
+                "malformed_frames",
+                "stale_messages",
+                "last_malformed",
+                "at_commands",
+                "last_command",
+                "pending_command",
+                "commands",
+                "sessions_closed",
+                "close_reasons",
+                "last_session_end",
+                "last_session_end_time",
+                "identity_changes",
+                "rejected_ip",
+            )
+        }
         attributes["parameters"] = len(d.get("values") or {})
         return attributes
 
@@ -106,7 +148,12 @@ class EventHistory(WritesOnChange, CoordinatorEntity, SensorEntity):
     def extra_state_attributes(self):
         d = self.coordinator.data or {}
         history = d.get("alarm_history") or []
-        return {"Active": d.get("alarms") or {}, "Event count": len(history), "Events": history, "Original name": "Errors_History"}
+        return {
+            "Active": d.get("alarms") or {},
+            "Event count": len(history),
+            "Events": history,
+            "Original name": "Errors_History",
+        }
 
 
 class PelTecValue(CoordinatorEntity, SensorEntity):
@@ -156,4 +203,6 @@ class PelTecValue(CoordinatorEntity, SensorEntity):
     @property
     def available(self):
         d = self.coordinator.data or {}
-        return self.coordinator.last_update_success and is_fresh((d.get("value_age_seconds") or {}).get(self.key), self.key)
+        return self.coordinator.last_update_success and is_fresh(
+            (d.get("value_age_seconds") or {}).get(self.key), self.key
+        )

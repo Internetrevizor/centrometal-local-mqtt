@@ -1,12 +1,12 @@
 """PelTec on/off through the local server. Available in local mode while the readings are fresh."""
+
 import logging
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .parameters import (DHW_PRIORITY_SLOT, K1_SWITCH_SLOT,
-                         commands_available, number, setting_value, writable)
+from .parameters import DHW_PRIORITY_SLOT, K1_SWITCH_SLOT, commands_available, number, setting_value, writable
 from .entity import WritesOnChange
 from .sensor import device_info
 
@@ -14,8 +14,8 @@ LOGGER = logging.getLogger(__name__)
 
 
 async def _deliver(coordinator, send, what):
-    """Waits for what came of the request. The app keeps trying through a reconnect, so running out of patience here is not
-    a failure: the switch shows the real state, and the result arrives later as an event."""
+    """Waits for what came of the request. The app keeps trying through a reconnect, so running out of patience here is
+    not a failure: the switch shows the real state, and the result arrives later as an event."""
     answer = await send()
     if answer is None:
         raise HomeAssistantError(f"The local server did not answer the {what}")
@@ -29,8 +29,13 @@ async def _deliver(coordinator, send, what):
 async def async_setup_entry(hass, entry, async_add_entities):
     if not writable(entry.runtime_data.data):
         return  # only the tested boiler is written to
-    async_add_entities([PelTecCommand(entry.runtime_data, entry.entry_id), K1Circuit(entry.runtime_data, entry.entry_id),
-                        DhwPriority(entry.runtime_data, entry.entry_id)])
+    async_add_entities(
+        [
+            PelTecCommand(entry.runtime_data, entry.entry_id),
+            K1Circuit(entry.runtime_data, entry.entry_id),
+            DhwPriority(entry.runtime_data, entry.entry_id),
+        ]
+    )
 
 
 class PelTecCommand(WritesOnChange, CoordinatorEntity, SwitchEntity):
@@ -93,10 +98,16 @@ class K1Circuit(WritesOnChange, CoordinatorEntity, SwitchEntity):
     @property
     def extra_state_attributes(self):
         values = (self.coordinator.data or {}).get("values", {})
-        return {"State source": "K1B_onOff", "K1B_onOff": values.get("K1B_onOff"), "PVAL": values.get(f"PVAL_{K1_SWITCH_SLOT}_0")}
+        return {
+            "State source": "K1B_onOff",
+            "K1B_onOff": values.get("K1B_onOff"),
+            "PVAL": values.get(f"PVAL_{K1_SWITCH_SLOT}_0"),
+        }
 
     async def _send(self, value):
-        await _deliver(self.coordinator, lambda: self.coordinator.async_send_setting(K1_SWITCH_SLOT, value), "K1 circuit command")
+        await _deliver(
+            self.coordinator, lambda: self.coordinator.async_send_setting(K1_SWITCH_SLOT, value), "K1 circuit command"
+        )
 
     async def async_turn_on(self, **kwargs):
         await self._send(1)
@@ -131,7 +142,9 @@ class DhwPriority(WritesOnChange, CoordinatorEntity, SwitchEntity):
         return {"Setting index": DHW_PRIORITY_SLOT}
 
     async def _send(self, value):
-        await _deliver(self.coordinator, lambda: self.coordinator.async_send_setting(DHW_PRIORITY_SLOT, value), "DHW priority")
+        await _deliver(
+            self.coordinator, lambda: self.coordinator.async_send_setting(DHW_PRIORITY_SLOT, value), "DHW priority"
+        )
 
     async def async_turn_on(self, **kwargs):
         await self._send(1)

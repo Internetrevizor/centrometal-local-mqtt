@@ -1,5 +1,6 @@
 """cloud_proxy with a portal account: reads and commands through a local imitation of web-boiler.com, on loopback only.
 Run with: python -B -m unittest discover -s tests -v"""
+
 import asyncio
 import http.server
 import json
@@ -20,16 +21,24 @@ from test_gateway import connect, next_frame, up  # noqa: E402
 
 EMAIL = "owner@example.com"
 PASSWORD = "portal-pass"
-LOGIN_PAGE = ('<html><form action="/login_check" method="post"><input type="hidden" name="_csrf_token" value="csrf-1">'
-              '</form></html>')
+LOGIN_PAGE = (
+    '<html><form action="/login_check" method="post"><input type="hidden" name="_csrf_token" value="csrf-1">'
+    "</form></html>"
+)
 
 
 class FakePortal:
     """The few pages of web-boiler.com the app uses, with a session cookie as the real one."""
 
     def __init__(self, installations=None):
-        self.installations = installations if installations is not None else [
-            {"value": 1001, "label": "OTHER1", "type": "biopl"}, {"value": 1002, "label": "BOXID", "type": "peltec2"}]
+        self.installations = (
+            installations
+            if installations is not None
+            else [
+                {"value": 1001, "label": "OTHER1", "type": "biopl"},
+                {"value": 1002, "label": "BOXID", "type": "peltec2"},
+            ]
+        )
         self.requests = []
         self.logins = 0
         self.expire_next = False
@@ -57,8 +66,11 @@ class FakePortal:
                 if self.path == "/login_check":
                     form = urllib.parse.parse_qs(body.decode())
                     portal.logins += 1
-                    if (form.get("_csrf_token") == ["csrf-1"] and form.get("_username") == [EMAIL]
-                            and form.get("_password") == [PASSWORD]):
+                    if (
+                        form.get("_csrf_token") == ["csrf-1"]
+                        and form.get("_username") == [EMAIL]
+                        and form.get("_password") == [PASSWORD]
+                    ):
                         self._answer('<div id="id-loading-screen-blackout"></div>', "PHPSESSID=good; Path=/")
                     else:
                         self._answer(LOGIN_PAGE)
@@ -100,16 +112,26 @@ class PortalClientTests(unittest.TestCase):
         self.portal = p.Portal(EMAIL, PASSWORD, self.fake.webroot)
 
     def test_each_request_is_the_portals_own(self):
-        for message in ({"REFRESH": 0}, {"RSTAT": "ALL"}, {"CMD": 1}, {"PWR 67": 66}, {"PWR 272": 0}, {"PRD 67": "VAL"}):
+        for message in (
+            {"REFRESH": 0},
+            {"RSTAT": "ALL"},
+            {"CMD": 1},
+            {"PWR 67": 66},
+            {"PWR 272": 0},
+            {"PRD 67": "VAL"},
+        ):
             self.assertTrue(p.accepted(self.portal.request("BOXID", message)), message)
-        self.assertEqual(self.fake.requests, [
-            ("/api/inst/control/multiple", {"messages": {"1002": {"REFRESH": 0}}}),
-            ("/api/inst/control/multiple", {"messages": {"1002": {"RSTAT": "ALL"}}}),
-            ("/api/inst/control/1002", {"cmd-name": "CMD", "cmd-value": 1}),
-            ("/api/inst/control/1002", {"cmd-name": "PWR 67", "cmd-value": 66}),
-            ("/api/inst/control/multiple", {"messages": {"1002": {"PWR 272": 0}}}),
-            ("/api/inst/control/advanced/1002", {"parameters": {"PRD 67": "VAL"}}),
-        ])
+        self.assertEqual(
+            self.fake.requests,
+            [
+                ("/api/inst/control/multiple", {"messages": {"1002": {"REFRESH": 0}}}),
+                ("/api/inst/control/multiple", {"messages": {"1002": {"RSTAT": "ALL"}}}),
+                ("/api/inst/control/1002", {"cmd-name": "CMD", "cmd-value": 1}),
+                ("/api/inst/control/1002", {"cmd-name": "PWR 67", "cmd-value": 66}),
+                ("/api/inst/control/multiple", {"messages": {"1002": {"PWR 272": 0}}}),
+                ("/api/inst/control/advanced/1002", {"parameters": {"PRD 67": "VAL"}}),
+            ],
+        )
         self.assertEqual(self.fake.logins, 1)
 
     def test_an_expired_session_is_renewed_once(self):
@@ -158,21 +180,29 @@ class ProxyThroughPortalTests(tg.Base):
         self.fake = FakePortal()
         self.addCleanup(self.fake.close)
         _, cloud_port = await self.cloud()
-        gateway, port = await self.start(connection_mode="cloud_proxy", upstream_port=cloud_port, first_poll_delay_seconds=0,
-                                         portal_email=EMAIL, portal_password=password, portal_webroot=self.fake.webroot)
+        gateway, port = await self.start(
+            connection_mode="cloud_proxy",
+            upstream_port=cloud_port,
+            first_poll_delay_seconds=0,
+            portal_email=EMAIL,
+            portal_password=password,
+            portal_webroot=self.fake.webroot,
+        )
         reader, writer = await self.module(port)
         writer.write(connect())
         await writer.drain()
         await next_frame(reader)
-        writer.write(g.pub_frame(f"cm.inst.{product}.BOXID", g.sign_obj({"B_CMD": 0, "B_Tak1_1": 55, "clMsgId": 1}, tg.KEY)))
+        writer.write(
+            g.pub_frame(f"cm.inst.{product}.BOXID", g.sign_obj({"B_CMD": 0, "B_Tak1_1": 55, "clMsgId": 1}, tg.KEY))
+        )
         await writer.drain()
         return gateway, writer
 
     async def until(self, check, seconds=5):
-        for _ in range(int(seconds / .05)):
+        for _ in range(int(seconds / 0.05)):
             if check():
                 return
-            await asyncio.sleep(.05)
+            await asyncio.sleep(0.05)
         self.fail("condition not met in time")
 
     async def test_readings_are_asked_for_through_the_portal(self):
@@ -198,9 +228,12 @@ class ProxyThroughPortalTests(tg.Base):
         gateway, writer = await self.proxy()
         await self.until(lambda: gateway.status()["commands_available"])
         body = b'{"slot":67,"value":66}'
-        self.assertIn(b"200 OK", await self.api(gateway, b"POST /setting HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)))
+        self.assertIn(
+            b"200 OK",
+            await self.api(gateway, b"POST /setting HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)),
+        )
         await self.until(lambda: "PWR 67" in self.fake.names())
-        await self.until(lambda: self.fake.names()[self.fake.names().index("PWR 67"):].count("PRD 67") >= 1)
+        await self.until(lambda: self.fake.names()[self.fake.names().index("PWR 67") :].count("PRD 67") >= 1)
         writer.write(up({"PVAL_67_0": 66, "clMsgId": 2}))
         await writer.drain()
         await self.until(lambda: gateway.commands.summary()["setting_67"]["state"] == "confirmed")
@@ -217,12 +250,14 @@ class ProxyThroughPortalTests(tg.Base):
 
     async def test_without_an_account_the_proxy_sends_nothing(self):
         _, cloud_port = await self.cloud()
-        gateway, port = await self.start(connection_mode="cloud_proxy", upstream_port=cloud_port, first_poll_delay_seconds=0)
+        gateway, port = await self.start(
+            connection_mode="cloud_proxy", upstream_port=cloud_port, first_poll_delay_seconds=0
+        )
         reader, writer = await self.module(port)
         writer.write(connect() + up({"B_CMD": 0, "clMsgId": 1}))
         await writer.drain()
         await next_frame(reader)
-        await asyncio.sleep(.5)
+        await asyncio.sleep(0.5)
         status = gateway.status()
         self.assertEqual((status["portal"], status["commands_available"]), (None, False))
         self.assertEqual(gateway.state.status_requests_sent, 0)
@@ -230,7 +265,7 @@ class ProxyThroughPortalTests(tg.Base):
     async def test_a_boiler_other_than_the_peltec_ii_is_only_read(self):
         gateway, _ = await self.proxy(product="biopl")
         await self.until(lambda: "REFRESH" in self.fake.names())
-        await asyncio.sleep(.5)
+        await asyncio.sleep(0.5)
         self.assertNotIn("PRD 67", self.fake.names())  # the settings table is the PelTec II's
         self.assertFalse(gateway.status()["commands_available"])
         self.assertIn(b"409", await self.api(gateway, self.post(b'{"CMD":1}')))
@@ -239,6 +274,7 @@ class ProxyThroughPortalTests(tg.Base):
 class ConfigTests(unittest.TestCase):
     def load(self, **options):
         import tempfile
+
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
             json.dump({"module_ip": "192.0.2.10", **options}, handle)
         try:
@@ -264,12 +300,19 @@ class ConfigTests(unittest.TestCase):
 class IntegrationFlagTests(unittest.TestCase):
     def test_the_app_decides_and_an_older_app_keeps_the_old_rule(self):
         import parameters
+
         fresh = {"data_fresh": True, "product": "peltec2"}
-        self.assertTrue(parameters.commands_available({**fresh, "connection_mode": "cloud_proxy", "commands_available": True}))
-        self.assertFalse(parameters.commands_available({**fresh, "connection_mode": "cloud_proxy", "commands_available": False}))
+        self.assertTrue(
+            parameters.commands_available({**fresh, "connection_mode": "cloud_proxy", "commands_available": True})
+        )
+        self.assertFalse(
+            parameters.commands_available({**fresh, "connection_mode": "cloud_proxy", "commands_available": False})
+        )
         self.assertFalse(parameters.commands_available({**fresh, "connection_mode": "cloud_proxy"}))
         self.assertTrue(parameters.commands_available({**fresh, "connection_mode": "local"}))
-        self.assertFalse(parameters.commands_available({"data_fresh": False, "product": "peltec2", "commands_available": True}))
+        self.assertFalse(
+            parameters.commands_available({"data_fresh": False, "product": "peltec2", "commands_available": True})
+        )
 
 
 if __name__ == "__main__":

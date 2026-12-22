@@ -1,4 +1,5 @@
 """Home Assistant UI configuration flow. The app announces itself: there is nothing to type."""
+
 from homeassistant import config_entries
 
 from .const import DOMAIN
@@ -19,7 +20,9 @@ class CentrometalLocalFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """The app announced itself through the Supervisor. An existing entry only takes the new details."""
         config = discovery_info.config
         self._discovered = {"host": config["host"], "port": config["port"], "token": config["token"]}
-        for entry in self._async_current_entries():  # entries from before 1.2 have another unique id: look at all of them
+        for (
+            entry
+        ) in self._async_current_entries():  # entries from before 1.2 have another unique id: look at all of them
             data = {**entry.data, **self._discovered}
             changed = data != dict(entry.data) or entry.unique_id != DOMAIN
             # Older versions put the address in the title. A title the user chose stays.

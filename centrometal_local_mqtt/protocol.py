@@ -1,4 +1,6 @@
-"""The wire format of the WiFi module: MQTT frames and signed JSON. No sockets, no clock, no state beyond a read buffer."""
+"""The wire format of the WiFi module: MQTT frames and signed JSON. No sockets, no clock, no state beyond a read
+buffer."""
+
 from __future__ import annotations
 
 import collections
@@ -26,7 +28,7 @@ def signing_key(password: bytes) -> bytes:
     """The JSON signing key: the MQTT password, padded with the public seed to 40 bytes."""
     if not password or len(password) > len(SEED):
         raise ValueError("Unsupported MQTT password length")
-    return password + SEED[len(password):]
+    return password + SEED[len(password) :]
 
 
 def canonical(obj: dict[str, Any]) -> bytes:
@@ -89,7 +91,7 @@ def extract_frame(buffer: bytearray) -> tuple[int, bytes] | None:
             end = idx + 1 + length
             if end > len(buffer):
                 return None
-            head, body = buffer[0], bytes(buffer[idx + 1:end])
+            head, body = buffer[0], bytes(buffer[idx + 1 : end])
             del buffer[:end]
             return head, body
         shift += 7
@@ -105,7 +107,7 @@ def unpack_utf8(buf: bytes, offset: int) -> tuple[bytes, int]:
     end = offset + 2 + n
     if end > len(buf):
         raise ValueError("Truncated MQTT string bytes")
-    return buf[offset + 2:end], end
+    return buf[offset + 2 : end], end
 
 
 def read_connect_fields(body: bytes) -> tuple[bytes, bytes]:
@@ -193,14 +195,14 @@ def module_frame_end(buf: bytearray) -> int | None:
         return -1
     start, end = idx + 1, idx + 1 + length
     body = bytes(buf[start:end])
-    if head == 0x10 and not body.startswith(b"\x00\x04MQTT"[:len(body)]):
+    if head == 0x10 and not body.startswith(b"\x00\x04MQTT"[: len(body)]):
         return -1
     if kind == 3:
         if length < 5:
             return -1
         if len(body) >= 2:
             size = int.from_bytes(body[:2], "big")
-            if size < 3 or 2 + size > length or not body[2:5].startswith(b"cm."[:len(body[2:5])]):
+            if size < 3 or 2 + size > length or not body[2:5].startswith(b"cm."[: len(body[2:5])]):
                 return -1
     if end > len(buf):
         return None
@@ -227,7 +229,8 @@ def redact(message: dict[str, Any]) -> dict[str, Any]:
 
 
 def at_commands(skipped: bytes) -> dict[str, int]:
-    """How many times each AT command name appears. Only the name: what follows it could be a network name or a password."""
+    """How many times each AT command name appears. Only the name: what follows it could be a network name or a
+    password."""
     counts = collections.Counter(name.decode("ascii") for name in AT_NAME_RE.findall(skipped))
     if b"+++" in skipped:
         counts["+++"] = skipped.count(b"+++")
@@ -251,11 +254,10 @@ class MQTTFrames:
 class ModuleFrames(MQTTFrames):
     """The stream from the module, which is not always clean MQTT.
 
-    The boiler's controller drives its WiFi chip with AT commands, and these sometimes land in the TCP stream: the capture
-    ends with a frame followed by AT+CWLIF repeated, right before the portal resets the connection. Read as MQTT that text
-    is a frame of random length that swallows real messages. Here only what looks like a real frame is accepted, and
-    everything else is skipped byte by byte, so the stream finds its way back at the next message.
-    """
+    The boiler's controller drives its WiFi chip with AT commands, and these sometimes land in the TCP stream: the
+    capture ends with a frame followed by AT+CWLIF repeated, right before the portal resets the connection. Read as MQTT
+    that text is a frame of random length that swallows real messages. Here only what looks like a real frame is
+    accepted, and everything else is skipped byte by byte, so the stream finds its way back at the next message."""
 
     def __init__(self) -> None:
         super().__init__()

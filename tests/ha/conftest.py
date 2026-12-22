@@ -1,5 +1,6 @@
 """These tests run the integration inside a real Home Assistant, against the real app on loopback. They need
 pytest-homeassistant-custom-component, so `python -m unittest` does not collect them; CI runs them with pytest."""
+
 from pathlib import Path
 
 import custom_components  # at this point, the empty package of the test plugin

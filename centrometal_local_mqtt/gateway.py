@@ -1,4 +1,5 @@
-"""Centrometal Local MQTT Protocol: local server for the WiFi module of a Centrometal boiler. Python standard library only.
+"""Centrometal Local MQTT Protocol: local server for the WiFi module of a Centrometal boiler. Python standard library
+only.
 
 connection_mode:
   local        the module talks only to this server; the cloud is never contacted.
@@ -8,13 +9,13 @@ connection_mode:
                through the portal, which passes them on to the module like its own (portal.py).
 
 In local mode the server sends protocol acknowledgements, the read requests REFRESH, RSTAT and PRD, and, when asked
-through the local API, CMD 0/1 and PWR for the settings listed in parameters.LIMITS, within their limits. Nothing else can
-be emitted. Never logs or stores the MQTT password, _token, _sign or the installation ID, or the bytes skipped in the module's
-stream, which can hold them or a WiFi password.
+through the local API, CMD 0/1 and PWR for the settings listed in parameters.LIMITS, within their limits. Nothing else
+can be emitted. Never logs or stores the MQTT password, _token, _sign or the installation ID, or the bytes skipped in
+the module's stream, which can hold them or a WiFi password.
 
-This file holds the sockets and the API. The protocol is in protocol.py, one module connection in session.py, the commands
-in commands.py and what is remembered in store.py: none of those touch a socket.
-"""
+This file holds the sockets and the API. The protocol is in protocol.py, one module connection in session.py, the
+commands in commands.py and what is remembered in store.py: none of those touch a socket."""
+
 from __future__ import annotations
 
 import argparse
@@ -38,8 +39,18 @@ from commands import EXPIRED, FINISHED, RATE_LIMITED, Command, CommandBook
 from portal import WEBROOT, Portal, PortalAuthError, PortalError, accepted
 from parameters import API_VERSION, LIMITS, READ_SLOTS, TESTED_PRODUCT, setting_key, setting_step  # noqa: F401  (READ_SLOTS: read by the tests through this module)
 from protocol import (  # noqa: F401  (also the public names of this module, used by the tests)
-    MQTTFrames, ModuleFrames, frame, get_publish, pub_frame, read_connect_password, redact, sign_obj, signing_key,
-    topic_parts, varint, verify_payload,
+    MQTTFrames,
+    ModuleFrames,
+    frame,
+    get_publish,
+    pub_frame,
+    read_connect_password,
+    redact,
+    sign_obj,
+    signing_key,
+    topic_parts,
+    varint,
+    verify_payload,
 )
 from session import LocalSession, PortalSession
 from store import Journal, State, atomic_write
@@ -57,7 +68,9 @@ CONNECT_READ_TIMEOUT = 30
 MAX_CONNECT_BYTES = 65536
 SESSION_TICK_SECONDS = 0.5
 MAX_COMMAND_WAIT_SECONDS = 20
-PORTAL_LOGIN_RETRY_SECONDS = 600  # after a refused login: the account must not be locked by an app trying again and again
+PORTAL_LOGIN_RETRY_SECONDS = (
+    600  # after a refused login: the account must not be locked by an app trying again and again
+)
 
 
 def tune_socket(writer: asyncio.StreamWriter) -> None:
@@ -85,8 +98,14 @@ class Session:
 class MQTTObserver:
     """Passive copy of one direction of the proxied stream. Whatever happens here, the bytes still flow."""
 
-    def __init__(self, state: State, journal: Journal, session: Session, module_to_cloud: bool,
-                 on_verified: Callable[[dict[str, Any]], None] | None = None) -> None:
+    def __init__(
+        self,
+        state: State,
+        journal: Journal,
+        session: Session,
+        module_to_cloud: bool,
+        on_verified: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
         self.state = state
         self.journal = journal
         self.session = session
@@ -152,9 +171,11 @@ class CloudUnavailable(Exception):
 
 
 def _answer(status: HTTPStatus, data: bytes) -> bytes:
-    return (f"HTTP/1.1 {status.value} {status.phrase}\r\n"
-            "Content-Type: application/json\r\nCache-Control: no-store\r\n"
-            f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n").encode() + data
+    return (
+        f"HTTP/1.1 {status.value} {status.phrase}\r\n"
+        "Content-Type: application/json\r\nCache-Control: no-store\r\n"
+        f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n"
+    ).encode() + data
 
 
 def _sse(event: dict[str, Any]) -> bytes:
@@ -163,12 +184,16 @@ def _sse(event: dict[str, Any]) -> bytes:
 
 async def stream_events(writer: asyncio.StreamWriter, gateway: Gateway) -> None:
     """All the readings once, then only what changes, with a heartbeat that says the app is alive."""
-    writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+    writer.write(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    )
     sent = gateway.state.revision
     writer.write(_sse({**gateway.status(), "type": "snapshot"}))
     await asyncio.wait_for(writer.drain(), 10)
     while not writer.is_closing():
-        await gateway.state.wait_for_change(sent, gateway.config.get("event_heartbeat_seconds", EVENT_HEARTBEAT_SECONDS))
+        await gateway.state.wait_for_change(
+            sent, gateway.config.get("event_heartbeat_seconds", EVENT_HEARTBEAT_SECONDS)
+        )
         event = gateway.status_delta(sent)
         sent = event["revision"]
         writer.write(_sse(event))
@@ -202,7 +227,9 @@ async def send_http_status(reader: asyncio.StreamReader, writer: asyncio.StreamW
             return
         elif method == "GET" and (path == "/status" or path.startswith("/status?since=")):
             if "?since=" in path:
-                await gateway.state.wait_for_change(int(path.split("=", 1)[1]), gateway.config.get("long_poll_seconds", LONG_POLL_SECONDS))
+                await gateway.state.wait_for_change(
+                    int(path.split("=", 1)[1]), gateway.config.get("long_poll_seconds", LONG_POLL_SECONDS)
+                )
             status, data = HTTPStatus.OK, json.dumps(gateway.status()).encode()
         elif method == "GET" and path == "/health":
             status, data = HTTPStatus.OK, b'{"status":"ok"}'
@@ -211,7 +238,9 @@ async def send_http_status(reader: asyncio.StreamReader, writer: asyncio.StreamW
             status, data = await gateway.api_result(gateway.request_command(request.get("CMD")), request.get("wait"))
         elif method == "POST" and path == "/setting":
             request = json.loads(body) if body else {}
-            status, data = await gateway.api_result(gateway.request_setting(request.get("slot"), request.get("value")), request.get("wait"))
+            status, data = await gateway.api_result(
+                gateway.request_setting(request.get("slot"), request.get("value")), request.get("wait")
+            )
         writer.write(_answer(status, data))
         await writer.drain()
     except (ValueError, UnicodeError, OSError, AttributeError, asyncio.IncompleteReadError):
@@ -233,14 +262,19 @@ class Gateway:
     def __init__(self, config: dict[str, Any], journal: Journal | None = None) -> None:
         self.config = config
         self.journal = journal or Journal(None)
-        self.state = State(self.journal, config.get("alarm_path"), config.get("values_path"), config.get("identity_path"))
+        self.state = State(
+            self.journal, config.get("alarm_path"), config.get("values_path"), config.get("identity_path")
+        )
         self.commands = CommandBook(self._command_finished)
         self._current: Session | None = None
         self._local: LocalSession | None = None
         self._stop = asyncio.Event()
         email, password = config.get("portal_email"), config.get("portal_password")
-        self.portal = (Portal(email, password, config.get("portal_webroot", WEBROOT))
-                       if config["connection_mode"] == "cloud_proxy" and email and password else None)
+        self.portal = (
+            Portal(email, password, config.get("portal_webroot", WEBROOT))
+            if config["connection_mode"] == "cloud_proxy" and email and password
+            else None
+        )
         self.portal_status: str | None = "waiting for the module" if self.portal else None
         self._portal_session: PortalSession | None = None
         self._portal_blocked_until = 0.0
@@ -259,29 +293,36 @@ class Gateway:
 
     def _command_status(self) -> dict[str, Any]:
         self.commands.expire(time.monotonic())
-        return {"api_version": API_VERSION,
-                "connection_mode": self.config["connection_mode"],
-                "commands_available": self._may_accept(),
-                "portal": self.portal_status,
-                "read_interval_seconds": self.config["read_interval_seconds"],
-                "pending_command": self.commands.pending_power(),
-                "commands": self.commands.summary()}
+        return {
+            "api_version": API_VERSION,
+            "connection_mode": self.config["connection_mode"],
+            "commands_available": self._may_accept(),
+            "portal": self.portal_status,
+            "read_interval_seconds": self.config["read_interval_seconds"],
+            "pending_command": self.commands.pending_power(),
+            "commands": self.commands.summary(),
+        }
 
     def _command_finished(self, command: Command) -> None:
         if command.state == EXPIRED:
             self.state.commands_expired += 1
-        self._event("command_result", command=command.key, value=command.value, state=command.state, attempts=command.attempts)
+        self._event(
+            "command_result", command=command.key, value=command.value, state=command.state, attempts=command.attempts
+        )
         self.state.mark_changed()
 
     def _may_accept(self) -> bool:
-        """Never next to the cloud but through it: in cloud_proxy only with a portal account, which sends the command the
-        portal's way. A short reconnect does not refuse a command, it waits for the module."""
+        """Never next to the cloud but through it: in cloud_proxy only with a portal account, which sends the command
+        the portal's way. A short reconnect does not refuse a command, it waits for the module."""
         if self.state.product != TESTED_PRODUCT:
             return False  # only the tested boiler is written to; any other is read only
         if self.config["connection_mode"] == "local":
             return (self._local is not None and self._local.synced) or self.state.is_fresh()
-        return (self.portal is not None and time.monotonic() >= self._portal_blocked_until
-                and (self._portal_session is not None or self.state.is_fresh()))
+        return (
+            self.portal is not None
+            and time.monotonic() >= self._portal_blocked_until
+            and (self._portal_session is not None or self.state.is_fresh())
+        )
 
     def _kick(self) -> None:
         """A new command goes out now, not at the next tick of the session."""
@@ -302,7 +343,12 @@ class Gateway:
 
     def request_setting(self, slot: Any, value: Any) -> Command | None:
         """PWR for one known slot, inside its limits and on the step of the boiler panel."""
-        if type(slot) is not int or slot not in LIMITS or isinstance(value, bool) or not isinstance(value, (int, float)):
+        if (
+            type(slot) is not int
+            or slot not in LIMITS
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+        ):
             return None
         low, high = LIMITS[slot]
         steps = value / setting_step(slot)
@@ -331,8 +377,10 @@ class Gateway:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(command.finished.wait(), min(wait, MAX_COMMAND_WAIT_SECONDS))
         accepted = command.state != RATE_LIMITED
-        return (HTTPStatus.OK if accepted else HTTPStatus.CONFLICT,
-                json.dumps({"accepted": accepted, "id": command.ident, "state": command.state}).encode())
+        return (
+            HTTPStatus.OK if accepted else HTTPStatus.CONFLICT,
+            json.dumps({"accepted": accepted, "id": command.ident, "state": command.state}).encode(),
+        )
 
     def _event(self, event: str, **fields: Any) -> None:
         LOG.info("%s %s", event, fields or "")
@@ -361,7 +409,8 @@ class Gateway:
         writer = None
         try:
             reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(self.config["upstream_host"], self.config["upstream_port"]), timeout)
+                asyncio.open_connection(self.config["upstream_host"], self.config["upstream_port"]), timeout
+            )
             tune_socket(writer)
             peer = writer.get_extra_info("peername")[0]
             own = writer.get_extra_info("sockname")[0]
@@ -382,21 +431,31 @@ class Gateway:
                     await writer.wait_closed()
             raise CloudUnavailable(str(exc) or type(exc).__name__) from exc
 
-    async def online(self, session: Session, module_reader: asyncio.StreamReader, module_writer: asyncio.StreamWriter,
-                     cloud_reader: asyncio.StreamReader, cloud_writer: asyncio.StreamWriter,
-                     initial: bytes, first: bytes) -> None:
+    async def online(
+        self,
+        session: Session,
+        module_reader: asyncio.StreamReader,
+        module_writer: asyncio.StreamWriter,
+        cloud_reader: asyncio.StreamReader,
+        cloud_writer: asyncio.StreamWriter,
+        initial: bytes,
+        first: bytes,
+    ) -> None:
         self.state.mode = "proxy"
         self.state.upstream_connected = True
         self._event("proxy_session")
-        up = MQTTObserver(self.state, self.journal, session, True,
-                          lambda message: self.commands.observe(message, time.monotonic()))
+        up = MQTTObserver(
+            self.state, self.journal, session, True, lambda message: self.commands.observe(message, time.monotonic())
+        )
         down = MQTTObserver(self.state, self.journal, session, False)
         up.feed(initial)
         down.feed(first)
         module_writer.write(first)
         await module_writer.drain()
-        tasks = [asyncio.create_task(pump(module_reader, cloud_writer, up)),
-                 asyncio.create_task(pump(cloud_reader, module_writer, down))]
+        tasks = [
+            asyncio.create_task(pump(module_reader, cloud_writer, up)),
+            asyncio.create_task(pump(cloud_reader, module_writer, down)),
+        ]
         portal = asyncio.create_task(self._drive_portal()) if self.portal else None
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -415,12 +474,13 @@ class Gateway:
                 await cloud_writer.wait_closed()
 
     async def _drive_portal(self) -> None:
-        """The reads and commands of a proxied session, through the portal account. Starts once the module has said which
-        boiler it is."""
+        """The reads and commands of a proxied session, through the portal account. Starts once the module has said
+        which boiler it is."""
         while self.state.serial is None:
             await self.state.wait_for_change(self.state.revision, SESSION_TICK_SECONDS)
-        session = PortalSession(self.state, self.commands, self.journal, self.config, time.monotonic(), self._event,
-                                self.state.product)
+        session = PortalSession(
+            self.state, self.commands, self.journal, self.config, time.monotonic(), self._event, self.state.product
+        )
         self._portal_session = session
         self.state.mark_changed()
         try:
@@ -571,10 +631,16 @@ class Gateway:
 
     async def run(self) -> None:
         server = await asyncio.start_server(self.handle_module, self.config["listen_host"], self.config["listen_port"])
-        api = await asyncio.start_server(lambda r, w: send_http_status(r, w, self),
-                                         self.config["api_host"], self.config["api_port"])
-        LOG.info("Gateway listening on TCP %s, mode %s; diagnostic API on %s:%s", self.config["listen_port"],
-                 self.config["connection_mode"], self.config["api_host"], self.config["api_port"])
+        api = await asyncio.start_server(
+            lambda r, w: send_http_status(r, w, self), self.config["api_host"], self.config["api_port"]
+        )
+        LOG.info(
+            "Gateway listening on TCP %s, mode %s; diagnostic API on %s:%s",
+            self.config["listen_port"],
+            self.config["connection_mode"],
+            self.config["api_host"],
+            self.config["api_port"],
+        )
         # The app runs as PID 1, where SIGTERM has no default action: without this handler the process ignores the stop
         # request and Docker has to kill it after its timeout.
         loop = asyncio.get_running_loop()
@@ -611,10 +677,15 @@ def api_token(path: str = "/data/api_token") -> str:
 
 
 def send_discovery(url: str, supervisor_token: str, host: str, port: int, token: str, timeout: float = 10) -> bool:
-    """POST /discovery to the Supervisor, which passes the details to the integration. Sending it again changes nothing."""
+    """POST /discovery to the Supervisor, which passes the details to the integration. Sending it again changes
+    nothing."""
     body = json.dumps({"service": DISCOVERY_SERVICE, "config": {"host": host, "port": port, "token": token}}).encode()
-    request = urllib.request.Request(url, data=body, method="POST", headers={
-        "Authorization": f"Bearer {supervisor_token}", "Content-Type": "application/json"})
+    request = urllib.request.Request(
+        url,
+        data=body,
+        method="POST",
+        headers={"Authorization": f"Bearer {supervisor_token}", "Content-Type": "application/json"},
+    )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return 200 <= response.status < 300
@@ -652,7 +723,11 @@ def load_config(path: str) -> dict[str, Any]:
         raise ValueError("Invalid read interval")
     if bool(result["portal_email"]) != bool(result["portal_password"]):
         raise ValueError("Set both portal_email and portal_password, or neither")
-    if result["connection_mode"] != "local" and result["upstream_host"] in ("127.0.0.1", "localhost", result["listen_host"]):
+    if result["connection_mode"] != "local" and result["upstream_host"] in (
+        "127.0.0.1",
+        "localhost",
+        result["listen_host"],
+    ):
         raise ValueError("Upstream must not point back to this gateway")
     return result
 
@@ -666,8 +741,13 @@ def main() -> None:
     config["api_token"] = api_token()
     supervisor_token = os.environ.get("SUPERVISOR_TOKEN")
     if supervisor_token:
-        config["announce"] = {"url": "http://supervisor/discovery", "supervisor_token": supervisor_token,
-                              "host": socket.gethostname(), "port": config["api_port"], "token": config["api_token"]}
+        config["announce"] = {
+            "url": "http://supervisor/discovery",
+            "supervisor_token": supervisor_token,
+            "host": socket.gethostname(),
+            "port": config["api_port"],
+            "token": config["api_token"],
+        }
     asyncio.run(Gateway(config, Journal(JOURNAL_PATH, debug=config["debug_journal"])).run())
 
 

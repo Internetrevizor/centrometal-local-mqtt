@@ -1,9 +1,11 @@
-"""One connection of the WiFi module in local mode, as a state machine: bytes and time in, bytes out. No sockets, no sleep.
+"""One connection of the WiFi module in local mode, as a state machine: bytes and time in, bytes out. No sockets, no
+sleep.
 
-Timings measured on a night of real traffic (05-06.11.2026, 16 sessions): `_sync` arrives 0.5 to 0.9 s after the connection
-and only once per session; PING comes every 60 s; REFRESH is answered in about 0.3 s. So a session without `_sync` after
-30 s, or silent for 3 minutes, will not recover by itself. Closing it makes the module reconnect within seconds.
-"""
+Timings measured on a night of real traffic (05-06.11.2026, 16 sessions): `_sync` arrives 0.5 to 0.9 s after the
+connection and only once per session; PING comes every 60 s; REFRESH is answered in about 0.3 s. So a session without
+`_sync` after 30 s, or silent for 3 minutes, will not recover by itself. Closing it makes the module reconnect within
+seconds."""
+
 from __future__ import annotations
 
 import json
@@ -13,7 +15,21 @@ from collections.abc import Callable
 
 from commands import Command, CommandBook
 from parameters import READ_SLOTS, TESTED_PRODUCT, number, setting_key
-from protocol import ACK_RE, ModuleFrames, frame, get_publish, pub_frame, read_connect_fields, redact, sign_obj, signing_key, subscribe_packet, topic_parts, unpack_utf8, verify_payload
+from protocol import (
+    ACK_RE,
+    ModuleFrames,
+    frame,
+    get_publish,
+    pub_frame,
+    read_connect_fields,
+    redact,
+    sign_obj,
+    signing_key,
+    subscribe_packet,
+    topic_parts,
+    unpack_utf8,
+    verify_payload,
+)
 from store import Journal, State
 
 SYNC_TIMEOUT_SECONDS = 30
@@ -30,10 +46,18 @@ READ_SPACING_SECONDS = 0.5  # settings are read one at a time: the portal never 
 
 
 class LocalSession:
-    """Minimal broker for one allowlisted WiFi module: protocol acknowledgements, reads, and the commands in the book."""
+    """Minimal broker for one allowlisted WiFi module: protocol acknowledgements, reads, and the commands in the
+    book."""
 
-    def __init__(self, state: State, book: CommandBook, journal: Journal, config: dict[str, Any], now: float,
-                 event: Callable[..., None]) -> None:
+    def __init__(
+        self,
+        state: State,
+        book: CommandBook,
+        journal: Journal,
+        config: dict[str, Any],
+        now: float,
+        event: Callable[..., None],
+    ) -> None:
         self.state = state
         self.book = book
         self.journal = journal
@@ -81,7 +105,8 @@ class LocalSession:
             self._frame(head, body, now)
         if self.frames.runs or self.frames.skipped:  # a run can go on in the next TCP segment
             # The portal drops the connection on these; here they are skipped and never answered. Every message is still
-            # checked by its signature. Only the length, the kind and the AT names are kept: the bytes could hold a token.
+            # checked by its signature. Only the length, the kind and the AT names are kept: the bytes could hold a
+            # token.
             kind, commands = self.state.note_skipped(self.frames.runs, bytes(self.frames.skipped))
             self.event("skipped_bytes", count=len(self.frames.skipped), kind=kind, commands=commands)
             self.frames.runs = 0
@@ -106,8 +131,9 @@ class LocalSession:
                 self.topic_server = f"cm/srv/{self.product}/{serial}"
                 self.subscribed = True
                 self.state.note_product(self.product)
-            self.out += frame(0x90, packet_id.to_bytes(2, "big") + bytes(
-                0 if topic_parts(t, "srv") else 0x80 for t in topics))
+            self.out += frame(
+                0x90, packet_id.to_bytes(2, "big") + bytes(0 if topic_parts(t, "srv") else 0x80 for t in topics)
+            )
         elif kind == 12 and self.key is not None:
             self.last_heard = now
             self.out += frame(0xD0)
@@ -120,7 +146,7 @@ class LocalSession:
         topic, payload = get_publish(head, body)
         if (head >> 1) & 3 == 1:
             _, off = unpack_utf8(body, 0)
-            self.out += frame(0x40, body[off:off + 2])
+            self.out += frame(0x40, body[off : off + 2])
         if not topic_parts(topic, "inst"):
             return
         message = verify_payload(payload, self.key)
@@ -186,8 +212,11 @@ class LocalSession:
         controller did not answer is asked again an hour later, not at every check."""
         wall = time.time()
         old = lambda moment: moment is None or wall - moment >= SETTINGS_READ_SECONDS  # noqa: E731
-        return [slot for slot in READ_SLOTS
-                if old(self.state.value_times.get(f"PVAL_{slot}_0")) and old(self.state.setting_requested.get(slot))]
+        return [
+            slot
+            for slot in READ_SLOTS
+            if old(self.state.value_times.get(f"PVAL_{slot}_0")) and old(self.state.setting_requested.get(slot))
+        ]
 
     def tick(self, now: float) -> None:
         """Everything that depends on time. Safe to call at any moment, as often as needed."""
@@ -231,8 +260,16 @@ class PortalSession(LocalSession):
     """cloud_proxy with a portal account: the same reads and commands as a local session, at the same moments, handed to
     the portal instead of written to the module. The portal sends them on, signed, over the proxied connection."""
 
-    def __init__(self, state: State, book: CommandBook, journal: Journal, config: dict[str, Any], now: float,
-                 event: Callable[..., None], product: str | None) -> None:
+    def __init__(
+        self,
+        state: State,
+        book: CommandBook,
+        journal: Journal,
+        config: dict[str, Any],
+        now: float,
+        event: Callable[..., None],
+        product: str | None,
+    ) -> None:
         super().__init__(state, book, journal, config, now, event)
         self.read_interval = max(self.read_interval, PORTAL_MIN_READ_SECONDS)
         self._force_refresh = False

@@ -1,110 +1,275 @@
-"""Every parameter the boiler sends: name, how it is shown, and its entity_id. The PelTec II Lambda is the tested boiler.
+"""Every parameter the boiler sends: name, how it is shown, and its entity_id. The PelTec II Lambda is the tested
+boiler.
 
 Names and values are in English and match the cloud integration Internetrevizor/hass-centrometal-boiler (Apache-2.0),
 so automations and dashboards keep working. Translate them in Home Assistant, not here.
 A parameter that is not listed still gets a diagnostic sensor under its raw name, so nothing the boiler sends is lost.
 """
+
 from datetime import datetime, UTC
 import re
 
 OFF_ON = {0: "Off", 1: "On"}
 STAGES = {
-    "OFF": "Switched off", "S0": "Initial fan blowing, waiting for grate initial position", "S1": "Not in use",
-    "S2": "Initial pellet filling", "S3": "Waiting for flame", "S3-1": "Extended ignition / flame verification",
-    "S3-2": "Additional ignition fuel charge", "S4": "Electric heater working after flame appears", "S5": "Flame developing",
-    "SP1": "Stabilising 1", "SP2": "Stabilising 2", "SP3": "Stabilising 3", "SP4": "Stabilising 4", "SP5": "Stabilising 5",
-    "S6": "Additional flame development", "D0": "Power D0 (min)", "D1": "Power D1", "D2": "Power D2", "D3": "Power D3",
-    "D4": "Power D4", "D5": "Power D5", "D6": "Power D6 (max)", "S7": "Shutdown stage",
-    "S7-1": "Shutdown 1, waiting for flame to disappear", "S7-2": "Shutdown 2, fan at maximum speed",
-    "S7-3": "Standby, waiting for start request", "PF0": "Power failure, electric heater on, waiting for flame",
-    "PF1": "Power failure, flame appeared, electric heater off", "PF2": "Power failure, flame developing",
-    "PF3": "Power failure, waiting for flame to disappear", "PF4": "Power failure, final fan blowing", "C0": "Grate cleaning",
+    "OFF": "Switched off",
+    "S0": "Initial fan blowing, waiting for grate initial position",
+    "S1": "Not in use",
+    "S2": "Initial pellet filling",
+    "S3": "Waiting for flame",
+    "S3-1": "Extended ignition / flame verification",
+    "S3-2": "Additional ignition fuel charge",
+    "S4": "Electric heater working after flame appears",
+    "S5": "Flame developing",
+    "SP1": "Stabilising 1",
+    "SP2": "Stabilising 2",
+    "SP3": "Stabilising 3",
+    "SP4": "Stabilising 4",
+    "SP5": "Stabilising 5",
+    "S6": "Additional flame development",
+    "D0": "Power D0 (min)",
+    "D1": "Power D1",
+    "D2": "Power D2",
+    "D3": "Power D3",
+    "D4": "Power D4",
+    "D5": "Power D5",
+    "D6": "Power D6 (max)",
+    "S7": "Shutdown stage",
+    "S7-1": "Shutdown 1, waiting for flame to disappear",
+    "S7-2": "Shutdown 2, fan at maximum speed",
+    "S7-3": "Standby, waiting for start request",
+    "PF0": "Power failure, electric heater on, waiting for flame",
+    "PF1": "Power failure, flame appeared, electric heater off",
+    "PF2": "Power failure, flame developing",
+    "PF3": "Power failure, waiting for flame to disappear",
+    "PF4": "Power failure, final fan blowing",
+    "C0": "Grate cleaning",
 }
-# A BioTec-L and a CM Pelet-set have stages of their own, with the same texts as the cloud integration. BioTec-L: "Technical
-# instructions REGULATION BioTec-L", operation phases, pages 60-62; "PF-" in front of a phase means it follows a power
-# failure. CM Pelet-set: "Technical instructions CONTROLLER - CPREG-Touch", burner working stages, page 49.
+# A BioTec-L and a CM Pelet-set have stages of their own, with the same texts as the cloud integration. BioTec-L:
+# "Technical instructions REGULATION BioTec-L", operation phases, pages 60-62; "PF-" in front of a phase means it
+# follows a power failure. CM Pelet-set: "Technical instructions CONTROLLER - CPREG-Touch", burner working stages, page
+# 49.
 BIOTEC_L_STAGES = {
-    "OFF": "Switched off", "S0": "Ignition 1/3, fan at maximum speed",
-    "S1": "Ignition 2/3, waiting for flue gas above 50 °C", "SP1": "Setting the primary and secondary air",
-    "SP2": "Stabilisation", "SD4": "Setting the air for power D4", "D4": "Power D4", "D3": "Power D3", "D2": "Power D2",
-    "D1": "Power D1", "DOP0": "Upper door open",
+    "OFF": "Switched off",
+    "S0": "Ignition 1/3, fan at maximum speed",
+    "S1": "Ignition 2/3, waiting for flue gas above 50 °C",
+    "SP1": "Setting the primary and secondary air",
+    "SP2": "Stabilisation",
+    "SD4": "Setting the air for power D4",
+    "D4": "Power D4",
+    "D3": "Power D3",
+    "D2": "Power D2",
+    "D1": "Power D1",
+    "DOP0": "Upper door open",
     "DIF1": "Turning off (set temperature, low firebox or high flue gas temperature)",
-    "DIF2": "Waiting for the boiler to cool by the differential", "DIF3": "Blowout while waiting for the boiler to cool",
-    "DIF4": "Restarting, setting the primary and secondary air", "GLW1": "Shutting down to keep the glow",
-    "GLW2": "Keeping the glow", "GLW3": "Glow blowout", "GLW4": "New filling, setting the primary and secondary air",
-    "OFF1": "Shutting down, then OFF", "PF-ON": "Power failure — air zeroed, restarting automatically",
+    "DIF2": "Waiting for the boiler to cool by the differential",
+    "DIF3": "Blowout while waiting for the boiler to cool",
+    "DIF4": "Restarting, setting the primary and secondary air",
+    "GLW1": "Shutting down to keep the glow",
+    "GLW2": "Keeping the glow",
+    "GLW3": "Glow blowout",
+    "GLW4": "New filling, setting the primary and secondary air",
+    "OFF1": "Shutting down, then OFF",
+    "PF-ON": "Power failure — air zeroed, restarting automatically",
 }
 PELET_SET_STAGES = {
-    "OFF": "Burner off", "A0": "Burner start, fan only", "A1": "Igniter on, start-up safety time running",
-    "A2": "Initial pellet filling", "A3": "Waiting for flame", "A4": "Flame, igniter still on",
-    "A5": "Igniter off, waiting for transition", "PP1": "Transition stage 1", "PP2": "Transition stage 2",
-    "PP3": "Transition stage 3", "PP4": "Transition stage 4", "PP5": "Transition stage 5", "A6": "Before nominal power",
-    "P": "Nominal power", "P2": "Nominal power P2", "P3": "Nominal power P3", "P4": "Nominal power P4",
-    "P5": "Nominal power P5", "P6": "Nominal power P6", "M4": "Modulation stage 4", "M3": "Modulation stage 3",
-    "M2": "Modulation stage 2", "M1": "Modulation stage 1", "PFON230": "Power returned after a failure, resuming",
-    "F1": "Pellet inlet pipe overload", "S7": "Extinguishing, first step", "S7-1": "Extinguishing, waiting for flame loss",
-    "S7-2": "Extinguishing, fan at maximum", "S7-3": "Standby, waiting for start conditions",
+    "OFF": "Burner off",
+    "A0": "Burner start, fan only",
+    "A1": "Igniter on, start-up safety time running",
+    "A2": "Initial pellet filling",
+    "A3": "Waiting for flame",
+    "A4": "Flame, igniter still on",
+    "A5": "Igniter off, waiting for transition",
+    "PP1": "Transition stage 1",
+    "PP2": "Transition stage 2",
+    "PP3": "Transition stage 3",
+    "PP4": "Transition stage 4",
+    "PP5": "Transition stage 5",
+    "A6": "Before nominal power",
+    "P": "Nominal power",
+    "P2": "Nominal power P2",
+    "P3": "Nominal power P3",
+    "P4": "Nominal power P4",
+    "P5": "Nominal power P5",
+    "P6": "Nominal power P6",
+    "M4": "Modulation stage 4",
+    "M3": "Modulation stage 3",
+    "M2": "Modulation stage 2",
+    "M1": "Modulation stage 1",
+    "PFON230": "Power returned after a failure, resuming",
+    "F1": "Pellet inlet pipe overload",
+    "S7": "Extinguishing, first step",
+    "S7-1": "Extinguishing, waiting for flame loss",
+    "S7-2": "Extinguishing, fan at maximum",
+    "S7-3": "Standby, waiting for start conditions",
 }
 # Errors (E), warnings (W) and information (I): BioTec-L manual pages 64-72, CPREG-Touch manual pages 95-105.
 BIOTEC_L_CODES = {
-    "E1": "DHW sensor", "E2": "Buffer tank sensor (upper)", "E3": "Buffer tank sensor (lower)", "E4": "Flue gas sensor",
-    "E5": "Outside temperature sensor", "E6": "Main flow sensor", "E7": "Return flow sensor", "E8": "Boiler sensor",
-    "E9": "Unknown boiler power", "E10": "Fan error", "E12": "Communication error with motherboard",
-    "E13": "Communication error with sensor board", "E14": "Lambda probe error",
-    "E16": "Communication error with CM2K (1+ and 2+)", "E17": "CM2K 1+ circuit sensor",
-    "E18": "CM2K 1+ circuit corrector", "E19": "CM2K 2+ circuit sensor", "E20": "CM2K 2+ circuit corrector",
-    "E21": "Firebox sensor", "E24": "Room corrector error", "E26": "Firebox sensor disconnected",
-    "E27": "Hydraulic crossover sensor error", "E29": "Communication error with WiFi",
-    "W1": "Factory settings loaded", "W2": "Flue gas temperature high, close the upper door", "W3": "Fan protection",
-    "W4": "Intervention work (firebox sensor)", "W5": "Intervention work (lambda probe)",
-    "W6": "Intervention work (flue gas sensor)", "W7": "Intervention work (RPM sensor)", "W8": "Ignition error, try again",
-    "W9": "Fan off, flue gas temperature too high, close the upper door", "W10": "Low return temperature",
-    "W11": "Out of fuel", "W12": "Low buffer temperature", "I1": "OFF during ignition",
-    "I2": "Ignition automatically proceeded", "I3": "Bad ignition", "I4": "OFF during stabilisation",
-    "I5": "Power up after a power failure", "I6": "Glow after power up", "I7": "OFF after power up",
+    "E1": "DHW sensor",
+    "E2": "Buffer tank sensor (upper)",
+    "E3": "Buffer tank sensor (lower)",
+    "E4": "Flue gas sensor",
+    "E5": "Outside temperature sensor",
+    "E6": "Main flow sensor",
+    "E7": "Return flow sensor",
+    "E8": "Boiler sensor",
+    "E9": "Unknown boiler power",
+    "E10": "Fan error",
+    "E12": "Communication error with motherboard",
+    "E13": "Communication error with sensor board",
+    "E14": "Lambda probe error",
+    "E16": "Communication error with CM2K (1+ and 2+)",
+    "E17": "CM2K 1+ circuit sensor",
+    "E18": "CM2K 1+ circuit corrector",
+    "E19": "CM2K 2+ circuit sensor",
+    "E20": "CM2K 2+ circuit corrector",
+    "E21": "Firebox sensor",
+    "E24": "Room corrector error",
+    "E26": "Firebox sensor disconnected",
+    "E27": "Hydraulic crossover sensor error",
+    "E29": "Communication error with WiFi",
+    "W1": "Factory settings loaded",
+    "W2": "Flue gas temperature high, close the upper door",
+    "W3": "Fan protection",
+    "W4": "Intervention work (firebox sensor)",
+    "W5": "Intervention work (lambda probe)",
+    "W6": "Intervention work (flue gas sensor)",
+    "W7": "Intervention work (RPM sensor)",
+    "W8": "Ignition error, try again",
+    "W9": "Fan off, flue gas temperature too high, close the upper door",
+    "W10": "Low return temperature",
+    "W11": "Out of fuel",
+    "W12": "Low buffer temperature",
+    "I1": "OFF during ignition",
+    "I2": "Ignition automatically proceeded",
+    "I3": "Bad ignition",
+    "I4": "OFF during stabilisation",
+    "I5": "Power up after a power failure",
+    "I6": "Glow after power up",
+    "I7": "OFF after power up",
 }
 PELET_SET_CODES = {
-    "E0": "Communication error with motherboard", "E1": "Pressure switch", "E2": "Ignition error",
-    "E3": "Pellet supply tube temperature too high", "E4": "Boiler sensor", "E5": "DHW sensor",
-    "E6": "Flame loss while working", "E7": "Wrong date and time", "E8": "Fan malfunction",
-    "E9": "Supply tube backfilled with pellets", "E10": "Buffer tank sensor (upper)", "E11": "Buffer tank sensor (lower)",
-    "E12": "Hydraulic crossover sensor", "E13": "Return line sensor", "E14": "Outside temperature sensor",
-    "E15": "1st circuit sensor", "E16": "1st circuit corrector", "E17": "2nd circuit sensor",
-    "E18": "2nd circuit corrector", "E19": "Photocell error", "E20": "Safety thermostat", "E21": "Recirculation sensor",
-    "E22": "Unknown boiler power", "E23": "Wrong boiler power", "E24": "Fuel level", "E101": "CM2K 1+ circuit sensor",
-    "E102": "CM2K 1+ circuit corrector", "E103": "CM2K 2+ circuit sensor", "E104": "CM2K 2+ circuit corrector",
-    "E105": "CM2K 3+ circuit sensor", "E106": "CM2K 3+ circuit corrector", "E107": "CM2K 4+ circuit sensor",
-    "E108": "CM2K 4+ circuit corrector", "E109": "CM2K 5+ circuit sensor", "E110": "CM2K 5+ circuit corrector",
-    "E111": "CM2K 6+ circuit sensor", "E112": "CM2K 6+ circuit corrector", "E119": "Fuel sensor",
-    "E120": "Flap not closed", "E121": "No pellets", "W1": "Factory parameters loaded", "W2": "Wrong date and time",
-    "W3": "Low return temperature", "W4": "Fuel level",
+    "E0": "Communication error with motherboard",
+    "E1": "Pressure switch",
+    "E2": "Ignition error",
+    "E3": "Pellet supply tube temperature too high",
+    "E4": "Boiler sensor",
+    "E5": "DHW sensor",
+    "E6": "Flame loss while working",
+    "E7": "Wrong date and time",
+    "E8": "Fan malfunction",
+    "E9": "Supply tube backfilled with pellets",
+    "E10": "Buffer tank sensor (upper)",
+    "E11": "Buffer tank sensor (lower)",
+    "E12": "Hydraulic crossover sensor",
+    "E13": "Return line sensor",
+    "E14": "Outside temperature sensor",
+    "E15": "1st circuit sensor",
+    "E16": "1st circuit corrector",
+    "E17": "2nd circuit sensor",
+    "E18": "2nd circuit corrector",
+    "E19": "Photocell error",
+    "E20": "Safety thermostat",
+    "E21": "Recirculation sensor",
+    "E22": "Unknown boiler power",
+    "E23": "Wrong boiler power",
+    "E24": "Fuel level",
+    "E101": "CM2K 1+ circuit sensor",
+    "E102": "CM2K 1+ circuit corrector",
+    "E103": "CM2K 2+ circuit sensor",
+    "E104": "CM2K 2+ circuit corrector",
+    "E105": "CM2K 3+ circuit sensor",
+    "E106": "CM2K 3+ circuit corrector",
+    "E107": "CM2K 4+ circuit sensor",
+    "E108": "CM2K 4+ circuit corrector",
+    "E109": "CM2K 5+ circuit sensor",
+    "E110": "CM2K 5+ circuit corrector",
+    "E111": "CM2K 6+ circuit sensor",
+    "E112": "CM2K 6+ circuit corrector",
+    "E119": "Fuel sensor",
+    "E120": "Flap not closed",
+    "E121": "No pellets",
+    "W1": "Factory parameters loaded",
+    "W2": "Wrong date and time",
+    "W3": "Low return temperature",
+    "W4": "Fuel level",
 }
 # The CM Pelet-set configuration marking XYZ ("A.7.2"), CPREG-Touch manual pages 50-51.
 PELET_SET_CONNECTIONS = {
-    "A": "Accumulation tank via 3-way thermostatic valve", "B": "Accumulation tank via 3-way valve with actuator",
-    "C": "Hydraulic crossover via 3-way thermostatic valve", "D": "Hydraulic crossover via 3-way valve with actuator",
+    "A": "Accumulation tank via 3-way thermostatic valve",
+    "B": "Accumulation tank via 3-way valve with actuator",
+    "C": "Hydraulic crossover via 3-way thermostatic valve",
+    "D": "Hydraulic crossover via 3-way valve with actuator",
     "E": "Hydraulic crossover with sensor via 3-way thermostatic valve",
-    "F": "Hydraulic crossover with sensor via 3-way valve with actuator", "H": "4-way valve with actuator",
-    "I": "Accumulation tank via 4-way valve with actuator", "J": "Hydraulic crossover via 4-way valve with actuator",
+    "F": "Hydraulic crossover with sensor via 3-way valve with actuator",
+    "H": "4-way valve with actuator",
+    "I": "Accumulation tank via 4-way valve with actuator",
+    "J": "Hydraulic crossover via 4-way valve with actuator",
     "K": "Hydraulic crossover with sensor via 4-way valve with actuator",
 }
-PELET_SET_DHW = {"0": "None", "1": "DHW tank", "2": "DHW tank with recirculation", "7": "DHW tank in the boiler",
-                 "8": "DHW tank in the boiler with recirculation"}
+PELET_SET_DHW = {
+    "0": "None",
+    "1": "DHW tank",
+    "2": "DHW tank with recirculation",
+    "7": "DHW tank in the boiler",
+    "8": "DHW tank in the boiler with recirculation",
+}
 PELET_SET_CIRCUITS = {"0": "None", "1": "1", "2": "2"}
 BURNER = {0: "Stopped", 1: "Running", 2: "Stopping", 3: "Cleaning"}
 FUEL = {0: "Empty", 1: "Reserve", 2: "Full"}
 MARK = {0: "None", 1: "R", 2: "B", 3: "T", 4: "G", 5: "F"}
-MARK_DETAILS = {0: ('No special shutdown activity', 'None', False, 'PelTec II Lambda controller manual'), 1: ('Shutdown after loss of flame during operation', 'Temporary shutdown reason', True, 'PelTec II Lambda controller manual'), 2: ('Shutdown after excessive pellet feed tube bimetal temperature', 'Temporary shutdown reason', True, 'PelTec II Lambda controller manual'), 3: ('Shutdown so the turbulator / flue passage cleaner can operate', 'Temporary shutdown reason', True, 'PelTec II Lambda controller manual'), 4: ('Shutdown because burner grate cleaning is required', 'Temporary shutdown reason', True, 'PelTec II Lambda controller manual'), 5: ('Shutdown associated with pellet tank filling or refilling', 'Temporary shutdown reason', True, 'Related official Centrometal controller manual')}
+MARK_DETAILS = {
+    0: ("No special shutdown activity", "None", False, "PelTec II Lambda controller manual"),
+    1: (
+        "Shutdown after loss of flame during operation",
+        "Temporary shutdown reason",
+        True,
+        "PelTec II Lambda controller manual",
+    ),
+    2: (
+        "Shutdown after excessive pellet feed tube bimetal temperature",
+        "Temporary shutdown reason",
+        True,
+        "PelTec II Lambda controller manual",
+    ),
+    3: (
+        "Shutdown so the turbulator / flue passage cleaner can operate",
+        "Temporary shutdown reason",
+        True,
+        "PelTec II Lambda controller manual",
+    ),
+    4: (
+        "Shutdown because burner grate cleaning is required",
+        "Temporary shutdown reason",
+        True,
+        "PelTec II Lambda controller manual",
+    ),
+    5: (
+        "Shutdown associated with pellet tank filling or refilling",
+        "Temporary shutdown reason",
+        True,
+        "Related official Centrometal controller manual",
+    ),
+}
 SUPERVISION = {0: "Off", 1: "Supervision", 2: "Supervision + control"}
 # Controller manual 5.1, in the order of the panel; the owner went through all four on 07.11.2026 and saw 0, 1, 2, 3.
 DHW_HEATING_MODES = {0: "DHW + heating", 1: "DHW only", 2: "Heating only", 3: "Auto"}
 SCHEMES = {42: "43. BUF + K1 DHW"}
-SCHEME_ATTRIBUTES = {42: {"Buffer tank": "CAS", "DHW tank": "pump", "DHW recirculation": True, "P1": "DHW Pump (K1)",
-                          "P2": "DHW Recirculation Pump (K1)", "P3": "P3 Pump", "P4": "P4 Pump"}}
+SCHEME_ATTRIBUTES = {
+    42: {
+        "Buffer tank": "CAS",
+        "DHW tank": "pump",
+        "DHW recirculation": True,
+        "P1": "DHW Pump (K1)",
+        "P2": "DHW Recirculation Pump (K1)",
+        "P3": "P3 Pump",
+        "P4": "P4 Pump",
+    }
+}
 SENSOR_PREFIX = "sensor.peltec_ii_lambda_"
 ROOM_PREFIX = "sensor.technical_room_centrometal_peltec_ii_peltec_ii_lambda_"
 
-# key: (name, kind, extra, diagnostic, object id). Object ids of the entities that existed in the cloud integration are kept.
+# key: (name, kind, extra, diagnostic, object id). Object ids of the entities that existed in the cloud integration are
+# kept.
 PARAMETERS = {
     "B_Tak1_1": ("Puffer Upper", "temperature", None, False, "puffer_upper"),
     "B_Tak2_1": ("Puffer Lower", "temperature", None, False, "puffer_lower"),
@@ -133,14 +298,20 @@ PARAMETERS = {
     "K1B_P": ("P1 DHW Pump", "map", OFF_ON, False, "circuit_1k_pump"),
     "K1B_zahP": ("DHW Pump Demand", "map", OFF_ON, False, "k1b_zahp"),
     "K1B_CircType": ("DHW Circuit Type", "raw", None, True, "circuit_1k_heating_type"),
-    # "aku" is the accumulation (buffer) tank. Seen on scheme 43 (10.12.2026): while the boiler fires it is on with a return
-    # of 60-61 °C and off at 58-59 °C; when the boiler is off it runs, with the PWM pump, while the boiler is 5-6 °C warmer
-    # than the upper buffer. Not a pump of its own: the PWM pump does the work.
+    # "aku" is the accumulation (buffer) tank. Seen on scheme 43 (10.12.2026): while the boiler fires it is on with a
+    # return of 60-61 °C and off at 58-59 °C; when the boiler is off it runs, with the PWM pump, while the boiler is 5-6
+    # °C warmer than the upper buffer. Not a pump of its own: the PWM pump does the work.
     "B_Paku": ("Buffer Loading", "map", OFF_ON, False, "buffer_loading"),
     "B_zahPa": ("Buffer Loading Demand", "map", OFF_ON, False, "buffer_loading_demand"),
     "B_Valve": ("Valve State", "map", OFF_ON, True, "valve_state"),
     "B_zahValve": ("Valve Demand", "map", OFF_ON, True, "valve_demand"),
-    "B_PTV/GRI": ("DHW / Heating Mode", "map", DHW_HEATING_MODES, False, "dhw_heating_valve"),  # the mode in use; Auto is one of the first three
+    "B_PTV/GRI": (
+        "DHW / Heating Mode",
+        "map",
+        DHW_HEATING_MODES,
+        False,
+        "dhw_heating_valve",
+    ),  # the mode in use; Auto is one of the first three
     "B_PTV/GRI_SEL": ("DHW / Heating Mode Selected", "map", DHW_HEATING_MODES, False, "dhw_heating_valve_select"),
     "B_PTV_PRI": ("DHW Priority", "map", OFF_ON, True, "dhw_priority"),
     "B_VAC_TUR": ("Vacuum Turbine", "map", OFF_ON, True, "vacuum_turbine"),
@@ -201,23 +372,33 @@ PARAMETERS = {
     "B_zlj": ("Log", "raw", None, True, "b_zlj"),
 }
 NOT_ENTITIES = {
-    "PING", "CMD", "wf_req",
+    "PING",
+    "CMD",
+    "wf_req",
     "K1B_onOff",  # the state of the K1 switch
     "K1B_Prec",  # recirculation is pump P2
     # On scheme 43 K1 loads the DHW tank, and there is no room thermostat.
-    "K1B_Tsob", "K1B_Tsob1", "K1B_dayNight", "K1B_kor", "K1B_korN", "K1B_korType",
+    "K1B_Tsob",
+    "K1B_Tsob1",
+    "K1B_dayNight",
+    "K1B_kor",
+    "K1B_korN",
+    "K1B_korType",
 }
 # On the PelTec II the same signal under another name, checked on a night of real data: one entity is enough. Any other
 # boiler has no switch and was not checked, so it shows them.
-PELTEC2_DUPLICATES = frozenset((
-    "B_P1", "B_Pk1_k2",  # K1B_P: 6 of 6 changes at the same moment; on scheme 43 this is pump P1
-    "B_zahK1_K2",  # K1B_zahP
-    "B_Tkm1",  # K1B_Tpol1 rounded to whole degrees: the same DHW sensor
-    "B_CMD",  # the state of the boiler switch
-))
-# Parameters the tested PelTec II has not sent: other boilers, and heating circuits scheme 43 does not use. Names from the
-# cloud integration. Kept out of PARAMETERS, whose values the app checks before keeping them: from a boiler nobody has
-# tested here, no value is thrown away; one that is not a number is shown as unknown.
+PELTEC2_DUPLICATES = frozenset(
+    (
+        "B_P1",
+        "B_Pk1_k2",  # K1B_P: 6 of 6 changes at the same moment; on scheme 43 this is pump P1
+        "B_zahK1_K2",  # K1B_zahP
+        "B_Tkm1",  # K1B_Tpol1 rounded to whole degrees: the same DHW sensor
+        "B_CMD",  # the state of the boiler switch
+    )
+)
+# Parameters the tested PelTec II has not sent: other boilers, and heating circuits scheme 43 does not use. Names from
+# the cloud integration. Kept out of PARAMETERS, whose values the app checks before keeping them: from a boiler nobody
+# has tested here, no value is thrown away; one that is not a number is shown as unknown.
 OTHER_PARAMETERS = {
     "B_CMD": ("Command Active", "map", OFF_ON, False, "command_active"),
     "B_Pk1_k2": ("K1/K2 Pump", "map", OFF_ON, False, "k1_k2_pump"),
@@ -302,12 +483,14 @@ OTHER_PRODUCTS = {
         "CNT_15": ("Grate Cleaning", "counter", None, False, "grate_cleaning"),
     },
 }
-# Scheme 43 is the PelTec II's: on any other boiler P2 is just the second pump, and the configuration index has no name here.
+# Scheme 43 is the PelTec II's: on any other boiler P2 is just the second pump, and the configuration index has no name
+# here.
 OTHER_PRODUCT_DEFAULTS = {
     "B_P2": ("P2 Pump", "map", OFF_ON, False, "p2_pump"),
     "B_KONF": ("Configuration", "text", None, True, "configuration"),
 }
-# Heating circuits: C1-C4, and K2-K4 (K1 is the DHW circuit of scheme 43, named above). Names as in the cloud integration.
+# Heating circuits: C1-C4, and K2-K4 (K1 is the DHW circuit of scheme 43, named above). Names as in the cloud
+# integration.
 CIRCUIT_RE = re.compile(r"^(C[1-4]|K[2-4])B(_[A-Za-z0-9]+)$")
 DAY_NIGHT = {0: "Day", 1: "Night", 2: "Program"}
 CIRCUIT_PARTS = {
@@ -362,23 +545,41 @@ SETTINGS = {
 }
 # The only list of writable slots, with the controller's own limits (min, max), read from the portal 06.11.2026.
 # The app takes it from this file as well: it refuses what is not here.
-LIMITS = {67: (40, 85), 68: (5, 40), 70: (5, 51), 71: (3, 30), K1_SWITCH_SLOT: (0, 1), 291: (40, 85), 292: (4, 40),
-          576: (5, 10), DHW_MODE_SLOT: (0, 3), DHW_PRIORITY_SLOT: (0, 1)}
+LIMITS = {
+    67: (40, 85),
+    68: (5, 40),
+    70: (5, 51),
+    71: (3, 30),
+    K1_SWITCH_SLOT: (0, 1),
+    291: (40, 85),
+    292: (4, 40),
+    576: (5, 10),
+    DHW_MODE_SLOT: (0, 3),
+    DHW_PRIORITY_SLOT: (0, 1),
+}
 # Read once an hour and after a write. On scheme 43 only the maximum boiler temperature is computed by the controller
-# (buffer tank temperature + 5); 71, the stop buffer tank difference, is set on the panel like the others (owner, 07.11.2026).
+# (buffer tank temperature + 5); 71, the stop buffer tank difference, is set on the panel like the others (owner,
+# 07.11.2026).
 READ_SLOTS = tuple(LIMITS)
 MAX_AGE_SECONDS = 480
 # Settings (PVAL_*) are read once an hour, or when they change on the panel: an hour old is still the current value.
 SETTING_MAX_AGE_SECONDS = 3600 + 900
 # What the module says about the boiler itself. None of these is in the answer to a read request (see
 # tests/data/module_messages.jsonl), and they stay true for as long as the boiler is the same: they never count as old.
-DESCRIPTION_KEYS = frozenset(("B_FILE", "B_VER", "B_PRODNAME", "B_BRAND", "B_INST", "B_sng", "B_KONF", "B_addConf",
-                              "B_WifiVER"))
+DESCRIPTION_KEYS = frozenset(
+    ("B_FILE", "B_VER", "B_PRODNAME", "B_BRAND", "B_INST", "B_sng", "B_KONF", "B_addConf", "B_WifiVER")
+)
 # The product in the module's MQTT topics (cm.inst.<product>.<serial>), the same code as the portal's device type. Only
 # the PelTec II has been tested; any other boiler is read only: no on/off, no setting written, no settings table read.
 TESTED_PRODUCT = "peltec2"
-PRODUCT_NAMES = {"peltec2": "PelTec II Lambda", "peltec": "PelTec", "compact": "PelTec Compact",
-                 "cmpelet": "CM Pelet-set", "biotec": "BioTec", "biopl": "BioTec-Plus"}
+PRODUCT_NAMES = {
+    "peltec2": "PelTec II Lambda",
+    "peltec": "PelTec",
+    "compact": "PelTec Compact",
+    "cmpelet": "CM Pelet-set",
+    "biotec": "BioTec",
+    "biopl": "BioTec-Plus",
+}
 API_VERSION = 1  # the app and the integration update separately: this goes up when one stops understanding the other
 COUNTER_SENSORS = {
     "sessions_closed": ("Sessions Closed", SENSOR_PREFIX + "sessions_closed"),
@@ -394,7 +595,8 @@ def setting_key(slot):
 
 
 def valid_raw(key, value):
-    """False for a value of the wrong type for a known parameter. Unknown parameters pass: nothing the boiler sends is lost."""
+    """False for a value of the wrong type for a known parameter. Unknown parameters pass: nothing the boiler sends is
+    lost."""
     if key in PARAMETERS and PARAMETERS[key][1] in NUMERIC_KINDS:
         return number(value) is not None
     return True
@@ -545,18 +747,28 @@ def _other_stage_group(code, boiler):
     if boiler == "biotec-l":
         phase = code[3:] if code.startswith("PF-") else code
         level = int(phase[1:]) if phase in ("D1", "D2", "D3", "D4") else None
-        groups = (("power_failure_recovery", code.startswith("PF-")), ("off", code == "OFF"),
-                  ("ignition_startup", code in ("S0", "S1", "SP1", "SP2", "SD4")), ("modulation", level is not None),
-                  ("door_open", code == "DOP0"), ("differential", code.startswith("DIF")),
-                  ("glow", code.startswith("GLW")), ("shutdown", code == "OFF1"))
+        groups = (
+            ("power_failure_recovery", code.startswith("PF-")),
+            ("off", code == "OFF"),
+            ("ignition_startup", code in ("S0", "S1", "SP1", "SP2", "SD4")),
+            ("modulation", level is not None),
+            ("door_open", code == "DOP0"),
+            ("differential", code.startswith("DIF")),
+            ("glow", code.startswith("GLW")),
+            ("shutdown", code == "OFF1"),
+        )
     else:
         level = int(code[1:]) if code in ("M1", "M2", "M3", "M4") else None
-        groups = (("off", code == "OFF"),
-                  ("ignition_startup", code in ("A0", "A1", "A2", "A3", "A4", "A5", "A6", "PP1", "PP2", "PP3", "PP4",
-                                                "PP5")),
-                  ("nominal_power", code in ("P", "P2", "P3", "P4", "P5", "P6")), ("modulation", level is not None),
-                  ("standby", code == "S7-3"), ("shutdown", code in ("S7", "S7-1", "S7-2")),
-                  ("power_failure_recovery", code == "PFON230"), ("overload", code == "F1"))
+        groups = (
+            ("off", code == "OFF"),
+            ("ignition_startup", code in ("A0", "A1", "A2", "A3", "A4", "A5", "A6", "PP1", "PP2", "PP3", "PP4", "PP5")),
+            ("nominal_power", code in ("P", "P2", "P3", "P4", "P5", "P6")),
+            ("modulation", level is not None),
+            ("standby", code == "S7-3"),
+            ("shutdown", code in ("S7", "S7-1", "S7-2")),
+            ("power_failure_recovery", code == "PFON230"),
+            ("overload", code == "F1"),
+        )
     return next((group for group, matches in groups if matches), "unknown"), level
 
 
@@ -604,15 +816,27 @@ def extra_attributes(key, values, product=None):
     elif key == "B_Oxy1":
         flame = number(values.get("B_fireS"))
         flame = None if flame is None else flame == 1
-        attributes.update({"Raw value": raw, "Measurement active": number(raw) is not None and flame is True,
-                           "Boiler state": values.get("B_STATE"), "Flame detected": flame})
+        attributes.update(
+            {
+                "Raw value": raw,
+                "Measurement active": number(raw) is not None and flame is True,
+                "Boiler state": values.get("B_STATE"),
+                "Flame detected": flame,
+            }
+        )
     elif key == "B_specG":
         code = number(raw)
         meaning = MARK_DETAILS.get(int(code)) if code is not None else None
         attributes["Raw value"] = raw
         if meaning:
-            attributes.update({"Meaning": meaning[0], "Category": meaning[1], "Temporary shutdown": meaning[2],
-                               "Documentation": meaning[3]})
+            attributes.update(
+                {
+                    "Meaning": meaning[0],
+                    "Category": meaning[1],
+                    "Temporary shutdown": meaning[2],
+                    "Documentation": meaning[3],
+                }
+            )
     elif key == "B_KONF" and (product or TESTED_PRODUCT) == TESTED_PRODUCT:
         code = number(raw)
         attributes.update(SCHEME_ATTRIBUTES.get(int(code) if code is not None else None, {}))

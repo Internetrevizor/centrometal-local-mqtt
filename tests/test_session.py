@@ -1,5 +1,7 @@
 """The parts with no socket, on a clock the test holds: hours pass in a moment and nothing depends on timing.
-tests/data/module_messages.jsonl holds real messages of the boiler, numbers and stages only, signed again here with a test key."""
+tests/data/module_messages.jsonl holds real messages of the boiler, numbers and stages only, signed again here with a
+test key."""
+
 import asyncio
 from itertools import pairwise
 import json
@@ -23,7 +25,9 @@ import store  # noqa: E402
 
 PASSWORD = b"test-pass"
 KEY = proto.signing_key(PASSWORD)
-MESSAGES = [json.loads(line) for line in (ROOT / "tests/data/module_messages.jsonl").read_text(encoding="utf-8").splitlines()]
+MESSAGES = [
+    json.loads(line) for line in (ROOT / "tests/data/module_messages.jsonl").read_text(encoding="utf-8").splitlines()
+]
 AT = b"AT+CWLIF\r\n"
 
 
@@ -32,7 +36,10 @@ def mstr(value):
 
 
 def connect(password=PASSWORD):
-    return proto.frame(0x10, mstr(b"MQTT") + bytes([4, 0xC2]) + (3600).to_bytes(2, "big") + mstr(b"BOXID") + mstr(b"BOXID") + mstr(password))
+    return proto.frame(
+        0x10,
+        mstr(b"MQTT") + bytes([4, 0xC2]) + (3600).to_bytes(2, "big") + mstr(b"BOXID") + mstr(b"BOXID") + mstr(password),
+    )
 
 
 def subscribe():
@@ -60,9 +67,14 @@ class Module:
         self.book = c.CommandBook()
         self.now = 1000.0
         self.events = []
-        self.session = s.LocalSession(self.state, self.book, store.Journal(None),
-                                      {"read_interval_seconds": read_interval, "first_poll_delay_seconds": 2.0}, self.now,
-                                      lambda name, **fields: self.events.append(name))
+        self.session = s.LocalSession(
+            self.state,
+            self.book,
+            store.Journal(None),
+            {"read_interval_seconds": read_interval, "first_poll_delay_seconds": 2.0},
+            self.now,
+            lambda name, **fields: self.events.append(name),
+        )
         self.session.feed(connect() + subscribe(), self.now)
         self.session.take_output()
         if synced:
@@ -116,7 +128,9 @@ class SupervisionTests(unittest.TestCase):
 
     def test_an_invalid_signature_does_not_count_as_heard(self):
         module = Module()
-        forged = proto.pub_frame("cm.inst.peltec2.BOXID", proto.sign_obj({"PING": 1, "clMsgId": 5}, proto.signing_key(b"other")))
+        forged = proto.pub_frame(
+            "cm.inst.peltec2.BOXID", proto.sign_obj({"PING": 1, "clMsgId": 5}, proto.signing_key(b"other"))
+        )
         for _ in range(4):
             module.run(50)
             module.session.feed(forged, module.now)
@@ -262,14 +276,14 @@ class StreamTests(unittest.TestCase):
             stream = bytearray()
             for index, message in enumerate(chosen):
                 stream += up({**message, "clMsgId": index})
-                if rng.random() < .5:
-                    stream += AT * rng.randint(1, 8) + b"AT+CW"[:rng.randint(0, 5)]
+                if rng.random() < 0.5:
+                    stream += AT * rng.randint(1, 8) + b"AT+CW"[: rng.randint(0, 5)]
             frames = proto.ModuleFrames()
             seen = []
             position = 0
             while position < len(stream):
                 size = rng.randint(1, 400)
-                seen.extend(frames.feed(bytes(stream[position:position + size])))
+                seen.extend(frames.feed(bytes(stream[position : position + size])))
                 position += size
             verified = [proto.verify_payload(proto.get_publish(h, b)[1], KEY) for h, b in seen]
             self.assertEqual([v["clMsgId"] for v in verified if v], list(range(12)), f"seed {seed}")
@@ -329,9 +343,14 @@ class ATCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "j.jsonl")
             state, seen = store.State(), []
-            session = s.LocalSession(state, c.CommandBook(), store.Journal(path, debug=True),
-                                     {"read_interval_seconds": 60, "first_poll_delay_seconds": 2.0}, 0.0,
-                                     lambda name, **fields: seen.append((name, fields)))
+            session = s.LocalSession(
+                state,
+                c.CommandBook(),
+                store.Journal(path, debug=True),
+                {"read_interval_seconds": 60, "first_poll_delay_seconds": 2.0},
+                0.0,
+                lambda name, **fields: seen.append((name, fields)),
+            )
             session.feed(connect() + subscribe(), 0.0)
             session.take_output()
             session.feed(b'AT+CWJAP="my-network","my-password"\r\n' + AT * 3 + up({"B_Tk1": 61, "clMsgId": 1}), 1.0)
@@ -393,7 +412,8 @@ class SkippedBytesTests(unittest.TestCase):
 
 
 class RepeatedMessageTests(unittest.TestCase):
-    """The numbers and stages are from the night of 06-07.11.2026: D5 at 04:18:19, then a repeat of the D4 from 04:17:19."""
+    """The numbers and stages are from the night of 06-07.11.2026: D5 at 04:18:19, then a repeat of the D4 from
+    04:17:19."""
 
     def test_an_old_stage_does_not_overwrite_the_new_one(self):
         state = store.State()
@@ -511,7 +531,9 @@ class ValueCheckTests(unittest.TestCase):
         state.ingest({"B_Tak1_1": "abc", "B_Tk1": "61.5", "B_STATE": "D3", "SE00": "whatever", "clMsgId": 1})
         self.assertEqual(state.rejected_values, 1)
         self.assertNotIn("B_Tak1_1", state.values)
-        self.assertEqual((state.values["B_Tk1"], state.values["B_STATE"], state.values["SE00"]), ("61.5", "D3", "whatever"))
+        self.assertEqual(
+            (state.values["B_Tk1"], state.values["B_STATE"], state.values["SE00"]), ("61.5", "D3", "whatever")
+        )
 
     def test_the_stop_buffer_tank_difference_is_a_setting(self):
         self.assertEqual(p.LIMITS[71], (3, 30))
@@ -543,8 +565,10 @@ class ValueCheckTests(unittest.TestCase):
         self.assertIsNone(p.setting_value({}, 898, "B_PTV_PRI"))
 
     def test_dhw_heating_mode_has_names(self):
-        self.assertEqual([p.display_value("B_PTV/GRI_SEL", v) for v in (0, 1, 2, 3)],
-                         ["DHW + heating", "DHW only", "Heating only", "Auto"])
+        self.assertEqual(
+            [p.display_value("B_PTV/GRI_SEL", v) for v in (0, 1, 2, 3)],
+            ["DHW + heating", "DHW only", "Heating only", "Auto"],
+        )
         self.assertEqual(p.display_value("B_PTV/GRI", 0), "DHW + heating")
         self.assertEqual(p.display_value("B_PTV/GRI_SEL", 7), "7")
 
@@ -610,8 +634,14 @@ class IdentityTests(unittest.TestCase):
 
     def test_a_session_with_another_password_still_works_for_now(self):
         module = Module()
-        other = s.LocalSession(module.state, module.book, store.Journal(None),
-                               {"read_interval_seconds": 60, "first_poll_delay_seconds": 2.0}, module.now, lambda *a, **k: None)
+        other = s.LocalSession(
+            module.state,
+            module.book,
+            store.Journal(None),
+            {"read_interval_seconds": 60, "first_poll_delay_seconds": 2.0},
+            module.now,
+            lambda *a, **k: None,
+        )
         other.feed(connect(b"changed"), module.now)
         self.assertEqual(module.state.identity_changes, 1)
         self.assertEqual(other.take_output(), proto.frame(0x20, b"\x00\x00"))
@@ -643,14 +673,24 @@ class NoAccessToHomeAssistantTests(unittest.TestCase):
         self.assertIn(f"\nversion: {manifest['version']}\n", config)
         changelog = (ROOT / "centrometal_local_mqtt/CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(f"\n## {manifest['version']} ", changelog, "the release notes come from the changelog")
-        self.assertEqual(g.Gateway({"connection_mode": "local", "read_interval_seconds": 60}).status()["api_version"], p.API_VERSION)
-        self.assertEqual(sorted(path.name for path in (ROOT / "custom_components").iterdir() if "__pycache__" not in path.name), ["centrometal_local"])
+        self.assertEqual(
+            g.Gateway({"connection_mode": "local", "read_interval_seconds": 60}).status()["api_version"], p.API_VERSION
+        )
+        self.assertEqual(
+            sorted(path.name for path in (ROOT / "custom_components").iterdir() if "__pycache__" not in path.name),
+            ["centrometal_local"],
+        )
 
 
 class ApiTests(unittest.IsolatedAsyncioTestCase):
     def config(self, **overrides):
-        return {"module_ip": "127.0.0.1", "connection_mode": "local", "read_interval_seconds": 60,
-                "first_poll_delay_seconds": 60, **overrides}
+        return {
+            "module_ip": "127.0.0.1",
+            "connection_mode": "local",
+            "read_interval_seconds": 60,
+            "first_poll_delay_seconds": 60,
+            **overrides,
+        }
 
     async def serve(self, gateway):
         server = await asyncio.start_server(lambda r, w: g.send_http_status(r, w, gateway), "127.0.0.1", 0)
@@ -681,7 +721,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         gateway.state.ingest({"B_CMD": 0, "clMsgId": 1})
         port = await self.serve(gateway)
         task = asyncio.create_task(self.call(port, self.post(b"/command", {"CMD": 1, "wait": 5})))
-        await asyncio.sleep(.2)
+        await asyncio.sleep(0.2)
         self.assertFalse(task.done(), "waits for the module")
         gateway.commands.observe({"B_CMD": 1}, 0)
         raw = await task
@@ -715,7 +755,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["commands_expired"], 1)
 
     async def test_events_give_everything_once_then_only_changes_and_a_heartbeat(self):
-        gateway = g.Gateway(self.config(event_heartbeat_seconds=.2))
+        gateway = g.Gateway(self.config(event_heartbeat_seconds=0.2))
         gateway.state.product = "peltec2"
         gateway.state.ingest({"B_Tk1": 60, "B_Tak1_1": 55, "clMsgId": 1})
         reader, writer = await asyncio.open_connection("127.0.0.1", await self.serve(gateway))
@@ -728,6 +768,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 line = await asyncio.wait_for(reader.readline(), 3)
                 if line.startswith(b"data: "):
                     return json.loads(line[6:])
+
         first = await next_event()
         self.assertEqual((first["type"], first["values"]["B_Tk1"]), ("snapshot", 60))
         self.assertIn("value_age_seconds", first)
@@ -745,23 +786,37 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
         async def supervisor(reader, writer):
             head = await reader.readuntil(b"\r\n\r\n")
-            length = int(next(x for x in head.decode().split("\r\n") if x.lower().startswith("content-length")).split(":")[1])
+            length = int(
+                next(x for x in head.decode().split("\r\n") if x.lower().startswith("content-length")).split(":")[1]
+            )
             received.append((head, json.loads(await reader.readexactly(length))))
-            writer.write(b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}')
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
             await writer.drain()
             writer.close()
+
         server = await asyncio.start_server(supervisor, "127.0.0.1", 0)
         self.addCleanup(server.close)
         url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/discovery"
-        self.assertTrue(await asyncio.to_thread(g.send_discovery, url, "su", "5c24f09b-centrometal-local-mqtt", 8765, "tok"))
+        self.assertTrue(
+            await asyncio.to_thread(g.send_discovery, url, "su", "5c24f09b-centrometal-local-mqtt", 8765, "tok")
+        )
         head, body = received[0]
         self.assertIn(b"Authorization: Bearer su", head)
-        self.assertEqual(body, {"service": "centrometal_local", "config": {"host": "5c24f09b-centrometal-local-mqtt", "port": 8765, "token": "tok"}})
+        self.assertEqual(
+            body,
+            {
+                "service": "centrometal_local",
+                "config": {"host": "5c24f09b-centrometal-local-mqtt", "port": 8765, "token": "tok"},
+            },
+        )
 
     async def test_failure_is_only_a_warning(self):
         import logging
+
         logging.disable(logging.CRITICAL)
-        self.assertFalse(await asyncio.to_thread(g.send_discovery, "http://127.0.0.1:1/discovery", "su", "h", 1, "t", 1))
+        self.assertFalse(
+            await asyncio.to_thread(g.send_discovery, "http://127.0.0.1:1/discovery", "su", "h", 1, "t", 1)
+        )
 
 
 if __name__ == "__main__":
@@ -774,13 +829,23 @@ class OtherBoilerTests(unittest.TestCase):
 
     def module(self, product="cmpelet"):
         state, book, now = store.State(), c.CommandBook(), 1000.0
-        session = s.LocalSession(state, book, store.Journal(None),
-                                 {"read_interval_seconds": 60, "first_poll_delay_seconds": 2.0}, now, lambda *a, **k: None)
+        session = s.LocalSession(
+            state,
+            book,
+            store.Journal(None),
+            {"read_interval_seconds": 60, "first_poll_delay_seconds": 2.0},
+            now,
+            lambda *a, **k: None,
+        )
         topic = f"cm.srv.{product}.BOXID".encode()
         session.feed(connect() + proto.frame(0x82, b"\x00\x01" + mstr(topic) + b"\x00"), now)
         suback = session.take_output()[-5:]
-        session.feed(proto.pub_frame(f"cm.inst.{product}.BOXID", proto.sign_obj(
-            {"_sync": "id", "_token": "t", "clMsgId": 0}, KEY)), now)
+        session.feed(
+            proto.pub_frame(
+                f"cm.inst.{product}.BOXID", proto.sign_obj({"_sync": "id", "_token": "t", "clMsgId": 0}, KEY)
+            ),
+            now,
+        )
         return session, state, suback
 
     def published(self, session):
@@ -921,7 +986,9 @@ class TrafficTests(unittest.TestCase):
         module.state.ingest({**{f"PVAL_{slot}_0": 1 for slot in p.READ_SLOTS}, "clMsgId": 1})
         module.say({"_sync": "id", "_token": "t", "clMsgId": 2})
         module.state.value_times["PVAL_67_0"] -= s.SETTINGS_READ_SECONDS
-        reads = [n for _, m in timed_run(module, s.SETTINGS_CHECK_SECONDS + 10) for n in names([m]) if n.startswith("PRD")]
+        reads = [
+            n for _, m in timed_run(module, s.SETTINGS_CHECK_SECONDS + 10) for n in names([m]) if n.startswith("PRD")
+        ]
         self.assertEqual(reads, ["PRD 67"])
 
     def test_a_setting_the_controller_did_not_answer_is_asked_again_an_hour_later(self):
@@ -932,7 +999,9 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(later, [])
         for slot in p.READ_SLOTS:
             module.state.setting_requested[slot] -= s.SETTINGS_READ_SECONDS
-        again = [n for _, m in timed_run(module, s.SETTINGS_CHECK_SECONDS + 10) for n in names([m]) if n.startswith("PRD")]
+        again = [
+            n for _, m in timed_run(module, s.SETTINGS_CHECK_SECONDS + 10) for n in names([m]) if n.startswith("PRD")
+        ]
         self.assertEqual(len(again), len(p.READ_SLOTS))
 
 
@@ -957,7 +1026,8 @@ class MessageNumberTests(unittest.TestCase):
         session = g.Session(None)
         session.key = KEY
         g.MQTTObserver(state, store.Journal(None), session, False).feed(
-            down({"_sync_ACK": "ok", "clMsgId": 2119552, "srvMsgId": 857964}))
+            down({"_sync_ACK": "ok", "clMsgId": 2119552, "srvMsgId": 857964})
+        )
         self.assertEqual(state.high_cl_msg_id, 2119552)
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "values.json")
@@ -971,9 +1041,15 @@ class PortalSessionTests(unittest.TestCase):
     def portal(self, read_interval=10):
         state = store.State()
         state.ingest({"B_STATE": "D5", "clMsgId": 1})
-        return state, s.PortalSession(state, c.CommandBook(), store.Journal(None),
-                                      {"read_interval_seconds": read_interval, "first_poll_delay_seconds": 0}, 0.0,
-                                      lambda *a, **k: None, "peltec2")
+        return state, s.PortalSession(
+            state,
+            c.CommandBook(),
+            store.Journal(None),
+            {"read_interval_seconds": read_interval, "first_poll_delay_seconds": 0},
+            0.0,
+            lambda *a, **k: None,
+            "peltec2",
+        )
 
     def test_through_the_portal_it_reads_at_most_every_minute(self):
         _, session = self.portal(read_interval=10)

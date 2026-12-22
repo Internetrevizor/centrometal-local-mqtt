@@ -1,10 +1,11 @@
-"""The Centrometal portal (web-boiler.com), for cloud_proxy: read requests and commands go through the owner's account, the
-same requests the portal's own web application sends. The portal passes them to the module, signed, over the connection
-this app proxies, so the module's answers arrive here as in local mode.
+"""The Centrometal portal (web-boiler.com), for cloud_proxy: read requests and commands go through the owner's account,
+the same requests the portal's own web application sends. The portal passes them to the module, signed, over the
+connection this app proxies, so the module's answers arrive here as in local mode.
 
 Standard library only, and blocking: the gateway calls it from a thread. Never logs the e-mail, the password, the
 installation or the serial.
 """
+
 from __future__ import annotations
 
 import http.cookiejar
@@ -21,7 +22,9 @@ WEBROOT = "https://www.web-boiler.com"
 TIMEOUT_SECONDS = 20
 LOGIN_FORM_MARKER = '<form action="/login_check"'  # the portal answers an expired session with its login page
 LOADING_DIV_ID = "id-loading-screen-blackout"  # rendered only after a successful login
-CIRCUIT_SLOTS = frozenset((272,))  # a heating circuit is switched with the portal's circuit request, not the settings one
+CIRCUIT_SLOTS = frozenset(
+    (272,)
+)  # a heating circuit is switched with the portal's circuit request, not the settings one
 
 
 class PortalError(Exception):
@@ -93,7 +96,9 @@ class Portal:
         headers = {"Origin": self.webroot, "Referer": self.webroot + "/"}
         if content_type:
             headers["Content-Type"] = content_type
-        request = urllib.request.Request(self.webroot + path, data=data, headers=headers, method="POST" if data is not None else "GET")
+        request = urllib.request.Request(
+            self.webroot + path, data=data, headers=headers, method="POST" if data is not None else "GET"
+        )
         try:
             with self._opener.open(request, timeout=self.timeout) as response:
                 if response.status != 200:
@@ -109,8 +114,9 @@ class Portal:
         csrf = _parse(self._send("/login")).csrf
         if not csrf:
             raise PortalError("no login form")
-        form = urllib.parse.urlencode({"_csrf_token": csrf, "_username": self._email, "_password": self._password,
-                                       "submit": "Log In"}).encode()
+        form = urllib.parse.urlencode(
+            {"_csrf_token": csrf, "_username": self._email, "_password": self._password, "submit": "Log In"}
+        ).encode()
         page = self._send("/login_check", form, "application/x-www-form-urlencoded")
         if _parse(page).logged_in:
             self.logged_in = True
@@ -133,7 +139,9 @@ class Portal:
         installations = listed.get("installations") if isinstance(listed, dict) else None
         if not isinstance(installations, list):
             raise PortalError("no installation list")
-        found = [i for i in installations if isinstance(i, dict) and serial is not None and str(i.get("label")) == serial]
+        found = [
+            i for i in installations if isinstance(i, dict) and serial is not None and str(i.get("label")) == serial
+        ]
         if not found and len(installations) == 1 and isinstance(installations[0], dict):
             found = installations  # one boiler on the account: that is the one
         if not found or found[0].get("value") is None:
@@ -161,7 +169,7 @@ class Portal:
             return self._request(serial, message)
 
     def _request(self, serial: str | None, message: dict[str, Any]) -> Any:
-        (name, value), = message.items()
+        ((name, value),) = message.items()
         if name in ("REFRESH", "RSTAT"):
             return self._call(serial, "/api/inst/control/multiple", lambda i: {"messages": {str(i): {name: value}}})
         if name.startswith("PRD "):

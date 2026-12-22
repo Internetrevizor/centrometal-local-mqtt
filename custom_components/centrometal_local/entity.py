@@ -1,4 +1,5 @@
 """What the entities of this integration share."""
+
 from homeassistant.core import callback
 
 

@@ -1,4 +1,5 @@
 """The writable PelTec settings. Limits come from the controller; what is shown is read back from it."""
+
 import asyncio
 
 from homeassistant.components.number import NumberEntity, NumberMode
@@ -51,8 +52,11 @@ class PelTecSetting(WritesOnChange, CoordinatorEntity, NumberEntity):
 
     @property
     def available(self):
-        return (self.coordinator.last_update_success and commands_available(self.coordinator.data)
-                and self.native_value is not None)
+        return (
+            self.coordinator.last_update_success
+            and commands_available(self.coordinator.data)
+            and self.native_value is not None
+        )
 
     async def async_set_native_value(self, value):
         """Only the value the box settles on is written: every click of its arrows is a call of its own."""

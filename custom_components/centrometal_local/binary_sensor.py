@@ -1,4 +1,5 @@
 """Connection of the WiFi module to the local server."""
+
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -9,7 +10,9 @@ from .sensor import device_info
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([ModuleConnection(entry.runtime_data, entry.entry_id), BoilerAlarm(entry.runtime_data, entry.entry_id)])
+    async_add_entities(
+        [ModuleConnection(entry.runtime_data, entry.entry_id), BoilerAlarm(entry.runtime_data, entry.entry_id)]
+    )
 
 
 class ModuleConnection(WritesOnChange, CoordinatorEntity, BinarySensorEntity):
