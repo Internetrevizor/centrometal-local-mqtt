@@ -37,7 +37,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
+      # The second install applies the versions Home Assistant itself pins: the harness pins Home Assistant but not
+      # what Home Assistant depends on, and a new release of such a package (habluetooth 10) fails every test.
       - run: pip install pytest-homeassistant-custom-component
+      - run: pip install pytest-homeassistant-custom-component -c "$(python -c "from importlib.resources import files; print(files('homeassistant') / 'package_constraints.txt')")"
       - run: python -m pytest tests/ha -v
 
   hassfest:
