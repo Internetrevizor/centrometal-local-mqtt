@@ -173,7 +173,7 @@ def pub_frame(topic: str, payload: bytes) -> bytes:
     return frame(0x30, len(tb).to_bytes(2, "big") + tb + payload)
 
 
-def module_frame_end(buf: bytearray) -> int | None:
+def module_frame_end(buf: bytearray) -> int | None:  # noqa: C901
     """End of the MQTT frame at the start of buf; None when more bytes are needed; -1 when this is not a frame."""
     head = buf[0]
     kind = head >> 4

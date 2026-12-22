@@ -365,7 +365,7 @@ class State:
         self.note_cl_msg_id(client_id)
         return False
 
-    def ingest(self, signed: dict[str, Any]) -> bool:
+    def ingest(self, signed: dict[str, Any]) -> bool:  # noqa: C901
         """False for a message the module sent again: its values are old and would overwrite newer ones."""
         self.verified_messages += 1
         if self._is_repeat(signed):

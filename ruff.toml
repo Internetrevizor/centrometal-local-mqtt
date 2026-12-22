@@ -3,7 +3,12 @@ target-version = "py313"
 line-length = 120
 
 [lint]
-select = ["E4", "E7", "E9", "W", "F", "B", "UP", "ASYNC"]
+# E501 and W keep lines within 120 characters and free of stray whitespace; `ruff format --check` keeps one layout.
+# C901 stops a function from growing past 13 branches; the three older ones above it are marked where they are.
+select = ["E4", "E501", "E7", "E9", "W", "F", "B", "UP", "ASYNC", "C901"]
+
+[lint.mccabe]
+max-complexity = 13
 
 [lint.per-file-ignores]
 # Tests import after a sys.path set-up, read small fixture files inside async tests, and evaluate expressions for

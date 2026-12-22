@@ -200,7 +200,7 @@ async def stream_events(writer: asyncio.StreamWriter, gateway: Gateway) -> None:
         await asyncio.wait_for(writer.drain(), 10)
 
 
-async def send_http_status(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, gateway: Gateway) -> None:
+async def send_http_status(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, gateway: Gateway) -> None:  # noqa: C901
     try:
         async with asyncio.timeout(3):
             line = await reader.readline()
