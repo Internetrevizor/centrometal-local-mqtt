@@ -44,6 +44,10 @@ STAGES = {
     "PF4": "Power failure, final fan blowing",
     "C0": "Grate cleaning",
 }
+# The PelTec and PelTec-lambda of the first generation show these stages as well: "Technical instructions using of
+# REGULATION hot water boiler PelTec / PelTec-lambda", 13.4 Operation phases, page 72, lists OFF, S0-S6, SP1-SP5, D0-D6,
+# S7, PF0-PF4 and the grate cleaning with the same meaning. That table prints the grate cleaning as "CO".
+SAME_STAGE = {"CO": "C0"}
 # A BioTec-L and a CM Pelet-set have stages of their own, with the same texts as the cloud integration. BioTec-L:
 # "Technical instructions REGULATION BioTec-L", operation phases, pages 60-62; "PF-" in front of a phase means it
 # follows a power failure. CM Pelet-set: "Technical instructions CONTROLLER - CPREG-Touch", burner working stages, page
@@ -102,7 +106,50 @@ PELET_SET_STAGES = {
     "S7-2": "Extinguishing, fan at maximum",
     "S7-3": "Standby, waiting for start conditions",
 }
-# Errors (E), warnings (W) and information (I): BioTec-L manual pages 64-72, CPREG-Touch manual pages 95-105.
+# Errors (E), warnings (W) and information (I): BioTec-L manual pages 64-72, CPREG-Touch manual pages 95-105, and for
+# the PelTec of the first generation its regulation manual, 4.0 History, pages 46-49.
+PELTEC_CODES = {
+    "E1": "DHW sensor",
+    "E2": "Buffer tank sensor (upper)",
+    "E3": "Buffer tank sensor (lower)",
+    "E4": "Flue gas sensor",
+    "E5": "Outside temperature sensor",
+    "E6": "Main flow sensor",
+    "E7": "Return flow sensor",
+    "E8": "Pellet supply tube temperature too high",
+    "E9": "Boiler sensor",
+    "E10": "Unknown boiler power",
+    "E11": "Photocell",
+    "E12": "Safety pressure switch",
+    "E13": "Fan error",
+    "E14": "Memory error",
+    "E15": "Communication error with motherboard",
+    "E16": "Communication error with sensor board",
+    "E17": "Lambda probe error",
+    "E18": "No flame in ignition phase",
+    "E19": "Flame disappeared in working phase",
+    "E20": "Flame disappeared (220 V)",
+    "E21": "Grate cleaner error",
+    "E22": "Fuel level",
+    "E23": "Flame disappeared in ignition phase",
+    "E24": "Flame disappeared in stabilisation phase",
+    "E25": "Hydraulic crossover sensor",
+    "E26": "Fuel sensor",
+    "E27": "Communication error with CMNET",
+    "E28": "Communication error with CMREG",
+    "E29": "CM2K circuit sensor",
+    "E30": "CM2K circuit corrector",
+    "E31": "Pellet suction: the flap is not closed",
+    "E32": "Pellet suction: no pellets in the big tank or room",
+    "E33": "Pellet suction: the mole or feeder screw does not work",
+    "E34": "Communication error with CMVAC",
+    "E35": "Communication error with CM-GSM",
+    "E36": "Communication error with WiFi",
+    "W1": "Fuel level low",
+    "W2": "No flame in ignition stage",
+    "W5": "Factory settings loaded",
+    "W6": "Low return temperature",
+}
 BIOTEC_L_CODES = {
     "E1": "DHW sensor",
     "E2": "Buffer tank sensor (upper)",
@@ -483,8 +530,34 @@ OTHER_PRODUCTS = {
         "CNT_15": ("Grate Cleaning", "counter", None, False, "grate_cleaning"),
     },
 }
+# The configurations of the PelTec of the first generation, by B_KONF (which counts from 0): its regulation manual,
+# "Configuration 1" to "Configuration 15". Labels as in the cloud integration.
+PELTEC_CONFIGURATIONS = dict(
+    enumerate(
+        (
+            "1. DHW",
+            "2. DHC",
+            "3. DHW || DHC",
+            "4. BUF",
+            "5. DHW || BUF",
+            "6. BUF -- IHC",
+            "7. DHW || BUF -- IHC",
+            "8. BUF -- DHW",
+            "9. BUF -- IHC || DHW",
+            "10. CRO",
+            "11. CRO / BUF",
+            "12. DHC || DHW(2)",
+            "13. DHC 2X",
+            "14. BUF--IHCX2",
+            "15. CRO -- DHW",
+        )
+    )
+)
+OTHER_PRODUCTS["peltec"] = {
+    "B_KONF": ("Configuration", "map", PELTEC_CONFIGURATIONS, True, "configuration"),
+}
 # Scheme 43 is the PelTec II's: on any other boiler P2 is just the second pump, and the configuration index has no name
-# here.
+# here unless its family lists it above.
 OTHER_PRODUCT_DEFAULTS = {
     "B_P2": ("P2 Pump", "map", OFF_ON, False, "p2_pump"),
     "B_KONF": ("Configuration", "text", None, True, "configuration"),
@@ -594,9 +667,18 @@ def setting_key(slot):
     return "K1B_onOff" if slot == K1_SWITCH_SLOT else f"PVAL_{slot}_0"
 
 
+def rated_power(value):
+    """The rated power in kW. A PelTec II sends the number, a PelTec-lambda of the first generation "36kW"."""
+    if isinstance(value, str) and value.strip().lower().endswith("kw"):
+        value = value.strip()[:-2].strip()
+    return number(value)
+
+
 def valid_raw(key, value):
     """False for a value of the wrong type for a known parameter. Unknown parameters pass: nothing the boiler sends is
     lost."""
+    if key == "B_sng":
+        return rated_power(value) is not None
     if key in PARAMETERS and PARAMETERS[key][1] in NUMERIC_KINDS:
         return number(value) is not None
     return True
@@ -693,6 +775,8 @@ def stage_text(code, product=None, values=None):
     code = str(code).strip()
     boiler = family(product, values)
     stages = {"biotec-l": BIOTEC_L_STAGES, "cmpelet": PELET_SET_STAGES}.get(boiler, STAGES)
+    if stages is STAGES:
+        code = SAME_STAGE.get(code, code)
     if code in stages:
         return f"{code}: {stages[code]}"
     if boiler == "biotec-l" and code.startswith("PF-") and code[3:] in stages:
@@ -702,8 +786,11 @@ def stage_text(code, product=None, values=None):
 
 def code_description(code, product=None, values=None):
     """What an error, warning or information code means on this boiler; None where its manual is not known here."""
-    codes = {"biotec-l": BIOTEC_L_CODES, "cmpelet": PELET_SET_CODES}.get(family(product, values), {})
-    return codes.get(str(code))
+    codes = {"biotec-l": BIOTEC_L_CODES, "cmpelet": PELET_SET_CODES, "peltec": PELTEC_CODES}.get(
+        family(product, values), {}
+    )
+    # "E29.3" is circuit 3 of the code E29.
+    return codes.get(str(code)) or codes.get(str(code).split(".")[0])
 
 
 def pelet_set_configuration(value):
@@ -724,6 +811,8 @@ def display_value(key, value, product=None, values=None, info=None):
     if value is None:
         return None
     kind, extra = info if info is not None else parameter_info(key, product)[1:3]
+    if key == "B_sng":
+        return rated_power(value)
     if kind in ("temperature", "setpoint"):
         return valid_temperature(key, value)
     if kind == "stage":
@@ -781,6 +870,7 @@ def stage_attributes(code, product=None, values=None):
         text = stage_text(code, product, values)
         description = text.split(": ", 1)[1] if not text.startswith("Unknown") else code
         return {"Raw stage code": code, "Stage group": group, "Description": description, "Power level": level}
+    raw, code = code, SAME_STAGE.get(code, code)
     level = int(code[1:]) if len(code) == 2 and code.startswith("D") and code[1:].isdigit() else None
     if code == "OFF":
         group = "off"
@@ -798,7 +888,7 @@ def stage_attributes(code, product=None, values=None):
         group = "ignition_startup"
     else:
         group = "unknown"
-    return {"Raw stage code": code, "Stage group": group, "Description": STAGES.get(code, code), "Power level": level}
+    return {"Raw stage code": raw, "Stage group": group, "Description": STAGES.get(code, code), "Power level": level}
 
 
 def extra_attributes(key, values, product=None):

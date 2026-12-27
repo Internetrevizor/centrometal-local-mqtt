@@ -659,6 +659,34 @@ class ParameterTests(unittest.TestCase):
             self.assertTrue(self.p.is_entity(key, "biopl"), key)
         self.assertEqual(info("B_P1", "biopl")[0], "Boiler Pump")
         self.assertEqual(self.p.display_value("B_KONF", 42, "biopl"), "42")
+
+    def test_a_peltec_of_the_first_generation(self):
+        """As the diagnostics of a PelTec-lambda 36 (v2.87_30L) and its regulation manual show it."""
+        show = self.p.display_value
+        # The stages of the PelTec II, with the same texts; "CO" is how the manual prints the grate cleaning.
+        self.assertEqual(show("B_STATE", "OFF", "peltec"), "OFF: Switched off")
+        self.assertEqual(show("B_STATE", "D6", "peltec"), "D6: Power D6 (max)")
+        self.assertEqual(show("B_STATE", "CO", "peltec"), "C0: Grate cleaning")
+        attributes = self.p.extra_attributes("B_STATE", {"B_STATE": "CO"}, "peltec")
+        self.assertEqual((attributes["Raw stage code"], attributes["Stage group"]), ("CO", "cleaning"))
+        # The rated power comes as text with its unit, and the app keeps it.
+        self.assertEqual(show("B_sng", "36kW", "peltec"), 36.0)
+        self.assertEqual(show("B_sng", 36, "peltec2"), 36)
+        self.assertTrue(self.p.valid_raw("B_sng", "36kW"))
+        self.assertFalse(self.p.valid_raw("B_sng", "kW"))
+        # The configuration by its name in the manual; B_KONF counts from 0.
+        self.assertEqual(show("B_KONF", "3", "peltec"), "4. BUF")
+        self.assertEqual(show("B_KONF", 14, "peltec"), "15. CRO -- DHW")
+        self.assertEqual(show("B_KONF", 40, "peltec"), "40")
+        self.assertEqual(self.p.parameter_info("CNT_8", "peltec")[0], self.p.parameter_info("CNT_8", "peltec2")[0])
+        # A sensor that is not connected reports -55.
+        self.assertIsNone(show("B_Tva1", "-55", "peltec"))
+        self.assertIsNone(show("B_Tkm1", -55, "peltec"))
+        # Errors and warnings by the manual; a circuit of the code after the dot.
+        self.assertEqual(self.p.code_description("E22", "peltec"), "Fuel level")
+        self.assertEqual(self.p.code_description("E29.3", "peltec"), "CM2K circuit sensor")
+        self.assertIsNone(self.p.code_description("E99", "peltec"))
+        self.assertIsNone(self.p.code_description("E22", "compact"))
         self.assertEqual(self.p.extra_attributes("B_KONF", {"B_KONF": 42}, "biopl"), {"Original name": "B_KONF"})
 
     def test_a_biotec_l_and_a_pelet_set_have_their_own_stages(self):
