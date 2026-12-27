@@ -2,6 +2,16 @@
 
 The app and the integration always have the same version: update both.
 
+## 1.10.2 — PelTec of the first generation
+
+From the regulation manual of the PelTec / PelTec-lambda and the diagnostics of a PelTec-lambda 36 (v2.87_30L). Not run on such a boiler yet.
+
+- **Rated power:** the boiler sends it as "36kW"; the app rejected the value and the sensor stayed unknown. It is read as 36 kW.
+- **Configuration** by its name in the manual ("4. BUF") instead of the bare index.
+- **Errors and warnings** get the manual's texts in the Alarm's `Descriptions` attribute (pages 46-49).
+- The Boiler State texts are the PelTec II's, as before: the manual lists the same stages (13.4, page 72). "CO", as that table prints the grate cleaning, is shown as `C0: Grate cleaning`.
+- PelTec II and the other boilers: nothing changes.
+
 ## 1.10.1 — the boiler is known before the entities are made
 
 - **A new install waits for the module:** until the module has connected to the app once, the integration keeps retrying its setup ("The app has not heard from the boiler's WiFi module yet") instead of taking the boiler for a PelTec II. Set up before the module's first connection, a CM Pelet-set or a BioTec got a device named `PelTec II Lambda`, entity IDs with that prefix and the on/off and setting entities, which stayed unavailable. Existing installs are not affected: the app remembers the boiler across restarts.
