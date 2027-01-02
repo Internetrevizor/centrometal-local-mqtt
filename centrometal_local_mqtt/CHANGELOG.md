@@ -2,6 +2,15 @@
 
 The app and the integration always have the same version: update both.
 
+## 1.10.3 — PelTec of the first generation: names
+
+From three days of a PelTec-lambda 36's history through the portal (v2.87_30L, eight burns). Not run on such a boiler yet.
+
+- **Names:** "DHW Recirculation Pump", "DHW Recirculation Active" and "Buffer Tank Heat Request" are "Burner Grate Opening", "Burner Grate Closing" and "Burner Grate At Rest": on this boiler they follow the grate in the grate cleaning. "Output Maximum Power" and "Configured Maximum Power" are "Mixing Valve Opening" and "Mixing Valve Closing", and "Auxiliary Output 1" is "Output Bitmask". Entity IDs and states stay.
+- **Mixing Valve:** the 200.1 the boiler sends at each start is unknown.
+- **Pelet Level:** unknown while it reads 0 on a boiler without the fuel level option.
+- PelTec II and the other boilers: nothing changes.
+
 ## 1.10.2 — PelTec of the first generation
 
 From the regulation manual of the PelTec / PelTec-lambda and the diagnostics of a PelTec-lambda 36 (v2.87_30L). Not run on such a boiler yet.
