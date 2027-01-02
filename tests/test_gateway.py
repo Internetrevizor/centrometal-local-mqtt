@@ -687,6 +687,28 @@ class ParameterTests(unittest.TestCase):
         self.assertEqual(self.p.code_description("E29.3", "peltec"), "CM2K circuit sensor")
         self.assertIsNone(self.p.code_description("E99", "peltec"))
         self.assertIsNone(self.p.code_description("E22", "compact"))
+        # The grate and the mixing valve by what they do on this boiler; the entity ids stay.
+        info = self.p.parameter_info
+        self.assertEqual(info("B_REO", "peltec")[0], "Burner Grate Opening")
+        self.assertEqual(info("B_REC", "peltec")[0], "Burner Grate Closing")
+        self.assertEqual(info("B_bup", "peltec")[0], "Burner Grate At Rest")
+        self.assertEqual(info("B_MPO", "peltec")[0], "Mixing Valve Opening")
+        self.assertEqual(info("B_MPC", "peltec")[0], "Mixing Valve Closing")
+        self.assertEqual(info("B_Out1", "peltec")[0], "Output Bitmask")
+        for key in ("B_REO", "B_REC", "B_bup", "B_MPO", "B_MPC", "B_Out1"):
+            self.assertEqual(info(key, "peltec")[4], info(key, "peltec2")[4], key)
+            self.assertEqual(info(key, "peltec")[1], info(key, "peltec2")[1], key)
+        self.assertEqual(info("B_REO", "compact")[0], "DHW Recirculation Pump")
+        self.assertEqual(show("B_Out1", "a2", "peltec"), "a2")
+        # The mixing valve position: 200.1 at each start is not one.
+        self.assertEqual(show("B_misP", 47.9, "peltec"), 47.9)
+        self.assertIsNone(show("B_misP", 200.1, "peltec"))
+        # A fuel level of 0 without the fuel level option is not an empty tank.
+        self.assertIsNone(show("B_razP", 0, "peltec", {"B_addConf": "0"}))
+        self.assertIsNone(show("B_razP", "0", "peltec", {}))
+        self.assertEqual(show("B_razP", 0, "peltec", {"B_addConf": "8"}), 0)
+        self.assertEqual(show("B_razP", 35, "peltec", {"B_addConf": "0"}), 35)
+        self.assertEqual(show("B_razP", 0, "peltec2", {"B_addConf": "0"}), 0)
         self.assertEqual(self.p.extra_attributes("B_KONF", {"B_KONF": 42}, "biopl"), {"Original name": "B_KONF"})
 
     def test_a_biotec_l_and_a_pelet_set_have_their_own_stages(self):

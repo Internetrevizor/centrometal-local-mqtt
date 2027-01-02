@@ -553,8 +553,19 @@ PELTEC_CONFIGURATIONS = dict(
         )
     )
 )
+# Names from three days of a PelTec-lambda's history through the portal, eight burns, configuration "4. BUF": B_REO is
+# on for seven seconds while the burner grate goes from 0 to +100 and B_REC while it comes back, in the grate cleaning
+# only; B_bup is 1 except while the grate is between its ends; after a pulse of B_MPO alone the mixing valve went up
+# 46 times and down 8, after one of B_MPC alone down 90 times and up once; B_Out1 is a hexadecimal mask ("a2").
+# On a PelTec II the first three are the DHW recirculation and the buffer's heat request. Entity ids stay.
 OTHER_PRODUCTS["peltec"] = {
     "B_KONF": ("Configuration", "map", PELTEC_CONFIGURATIONS, True, "configuration"),
+    "B_REO": ("Burner Grate Opening", "map", OFF_ON, True, "b_reo"),
+    "B_REC": ("Burner Grate Closing", "map", OFF_ON, True, "b_rec"),
+    "B_bup": ("Burner Grate At Rest", "map", OFF_ON, True, "b_bup"),
+    "B_MPO": ("Mixing Valve Opening", "raw", None, True, "b_mpo"),
+    "B_MPC": ("Mixing Valve Closing", "raw", None, True, "b_mpc"),
+    "B_Out1": ("Output Bitmask", "raw", None, True, "b_out1"),
 }
 # Scheme 43 is the PelTec II's: on any other boiler P2 is just the second pump, and the configuration index has no name
 # here unless its family lists it above.
@@ -804,6 +815,14 @@ def pelet_set_configuration(value):
     return dict(zip(("Boiler connection", "DHW", "Heating circuits with mixing valve"), parts, strict=True))
 
 
+def _fuel_level_option(values):
+    """Whether the boiler has the fuel level option: bit 3 of the hexadecimal B_addConf, as on the PelTec II."""
+    try:
+        return bool(int(str((values or {}).get("B_addConf")), 16) & 8)
+    except (TypeError, ValueError):
+        return False
+
+
 def display_value(key, value, product=None, values=None, info=None):
     """The value shown in Home Assistant for a raw parameter; None when it is not a valid reading. `values` are the
     boiler's other readings: the product name tells a BioTec-L from another BioTec. `info` is (kind, extra) from
@@ -813,6 +832,13 @@ def display_value(key, value, product=None, values=None, info=None):
     kind, extra = info if info is not None else parameter_info(key, product)[1:3]
     if key == "B_sng":
         return rated_power(value)
+    if product == "peltec" and key == "B_misP":
+        # The mixing valve position, 0 to 100; 200.1 for forty seconds at each start from OFF is not a position.
+        position = number(value)
+        return position if position is not None and 0 <= position <= 100 else None
+    if product == "peltec" and key == "B_razP" and number(value) == 0 and not _fuel_level_option(values):
+        # Without the fuel level option the boiler sends a constant 0, which reads as an empty tank.
+        return None
     if kind in ("temperature", "setpoint"):
         return valid_temperature(key, value)
     if kind == "stage":
